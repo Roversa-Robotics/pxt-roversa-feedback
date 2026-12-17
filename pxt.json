@@ -9,11 +9,13 @@
     "files": [
         "README.md",
         "roversa.ts",
+        "spike-native.cpp",
+        "spike-native.ts",
         "_locales/es/roversa-strings.json",
         "_locales/es/roversa-jsdoc-strings.json"
     ],
     "testFiles": [
-        "test.ts"
+        "spike-native-test.ts"
     ],
     "public": true,
     "targetVersions": {
