@@ -35,6 +35,11 @@ using namespace pxt;
 
 namespace roversaspike {
 
+#if MICROBIT_CODAL
+    // Everything below needs CODAL (micro:bit V2). MakeCode also compiles
+    // extension C++ for V1 (DAL), whose I2C/timer API differs, so the V1
+    // build only gets the empty entry points at the bottom of this file.
+
     // ---- Edit these before building for each robot ----------------------
     static const char *BOARD = "2.1.4";   // 2.1.2, 2.1.4, 2.1.6W or 2.1.6J
     static const char *ROBOT = "R1";      // robot name or number
@@ -316,7 +321,8 @@ namespace roversaspike {
 
     static void pauseSweep()
     {
-        int pauses[] = { 1, 5, 7, 12, 18, 20, 24 };
+        // Same list as the TS spike so T6 compares line by line.
+        int pauses[] = { 1, 5, 6, 7, 11, 12, 13, 17, 18, 19, 20, 24 };
         emitLine("T6", "pause sweep (60 reads each)");
         for (unsigned k = 0; k < sizeof(pauses) / sizeof(pauses[0]); k++)
             measurePause(pauses[k], 60);
@@ -346,6 +352,7 @@ namespace roversaspike {
         if (!testConfig()) return false;
         return true;
     }
+#endif // MICROBIT_CODAL
 
     // ---- exported entry points ------------------------------------------
 
@@ -363,6 +370,7 @@ namespace roversaspike {
     //%
     void stationarySuite()
     {
+#if MICROBIT_CODAL
         i2cErrors = 0;
         emitLine("RUN", "stationary suite: robot flat, still, motors off");
         bool ok = ensureReady();
@@ -375,6 +383,7 @@ namespace roversaspike {
         }
         emitLine("RUN", ok ? "stationary done (T1 and T2 passed)"
                            : "stationary done (T1 or T2 FAILED)");
+#endif
     }
 
     /*
@@ -385,6 +394,7 @@ namespace roversaspike {
     //%
     void driveSuite()
     {
+#if MICROBIT_CODAL
         savedCount = 0;
         saving = true;
         i2cErrors = 0;
@@ -415,12 +425,14 @@ namespace roversaspike {
         emitLine("T5b", "done; compare vs T5a (line deviation, mm and side)");
         emitLine("RUN", "drive done; reconnect cable and press B to dump");
         saving = false;
+#endif
     }
 
     /* Dump the saved drive-suite lines over serial. */
     //%
     void dumpSaved()
     {
+#if MICROBIT_CODAL
         char b[64];
         snprintf(b, sizeof(b), "dump of %d saved lines", savedCount);
         emitLine("RUN", b);
@@ -431,9 +443,17 @@ namespace roversaspike {
             uBit.sleep(5);
         }
         savedCount = 0;
+#endif
     }
 
     /* How many saved lines are waiting (so TS knows whether to dump). */
     //%
-    int savedPending() { return savedCount; }
+    int savedPending()
+    {
+#if MICROBIT_CODAL
+        return savedCount;
+#else
+        return 0;
+#endif
+    }
 }

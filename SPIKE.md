@@ -19,6 +19,11 @@ T2 config, T3 bias, T4 10 s loop, T5a/T5b drive, T6/T7 pacing). The only
 difference is the language the loop runs in — which is exactly what we
 want to measure.
 
+> V2 only: MakeCode also compiles extension C++ for micro:bit V1 (DAL),
+> whose I2C and timer API differ. The native code sits behind
+> `#if MICROBIT_CODAL`; on V1 the entry points are empty (only `answer()`
+> returns 42).
+
 > API note: the TS arm addresses the IMU at its **7-bit** address (`0x6B`)
 > because MakeCode's `pins.i2c*` expect 7-bit; the C++ arm shifts to
 > **8-bit** (`0x6B << 1`) because CODAL's `uBit.i2c` expects 8-bit. Both
