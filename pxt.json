@@ -25,5 +25,8 @@
     "supportedTargets": [
         "microbit"
     ],
-    "preferredEditor": "tsprj"
+    "preferredEditor": "tsprj",
+    "testDependencies": {
+        "radio": "*"
+    }
 }

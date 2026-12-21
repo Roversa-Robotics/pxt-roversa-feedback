@@ -1,6 +1,7 @@
 #include "pxt.h"
 #include <stdio.h>
 #include <math.h>
+#include <string.h>
 
 /*
  * Phase 0 spike -- NATIVE C++ counterpart of spikes/fase1-giroscopio-i2c.ts
@@ -76,14 +77,32 @@ namespace roversaspike {
     static int  savedCount = 0;
     static bool saving = false;
 
+    // Numbers of the last 50 Hz loop and bias run, read from TS by index
+    // (driveResult) so the drive suite can send them over radio: the
+    // micro:bit resets when the USB cable is plugged back in, which wipes
+    // savedLines. Order must match RESULT_NAMES in spike-native-test.ts.
+    enum {
+        R_N, R_PER_MEAN, R_PER_MIN, R_PER_MAX,
+        R_H21, R_H22, R_H23, R_H25, R_H30, R_HOVER,
+        R_RD_MEAN, R_RD_MAX, R_ERRS,
+        R_RATE_MEAN, R_RATE_SD, R_RATE_MIN, R_RATE_MAX,
+        R_HEAD_MEAS, R_HEAD_NOM,
+        R_BIAS, R_BIAS_SD, R_MOVED,
+        R_COUNT
+    };
+    static int results[R_COUNT];
+
     // ---- serial + logging ------------------------------------------------
 
     static void emitLine(const char *tag, const char *body)
     {
         char line[160];
         snprintf(line, sizeof(line), "F1C|%s|%s|%s|%s", BOARD, ROBOT, tag, body);
-        uBit.serial.send((uint8_t *)line, strlen(line), SYNC_SLEEP);
-        uBit.serial.send((uint8_t *)"\r\n", 2, SYNC_SLEEP);
+        // Same call as MakeCode's serial.writeLine (default mode, one
+        // send per line): the explicit SYNC_SLEEP sends dropped characters.
+        char out[164];
+        snprintf(out, sizeof(out), "%s\r\n", line);
+        uBit.serial.send(ManagedString(out));
         if (saving && savedCount < MAX_SAVED)
         {
             strncpy(savedLines[savedCount], line, sizeof(savedLines[0]) - 1);
@@ -189,6 +208,9 @@ namespace roversaspike {
         double sd = sqrt(var);
         gyroBias = (int)(mean + (mean >= 0 ? 0.5 : -0.5));
         bool moved = (mx - mn) > 400;
+        results[R_BIAS] = (int)(mean * 1000);
+        results[R_BIAS_SD] = (int)(sd * 1000);
+        results[R_MOVED] = moved ? 1 : 0;
         char b[160];
         snprintf(b, sizeof(b),
                  "n=%d bias_mLSB=%ld sd_mLSB=%ld min=%d max=%d dur_ms=%ld errs=%d%s",
@@ -252,6 +274,21 @@ namespace roversaspike {
         double rVar = rateSumSq / (n > 0 ? n : 1) - (double)rMean * rMean;
         if (rVar < 0) rVar = 0;
         long rSd = (long)sqrt(rVar);
+        results[R_N] = n;
+        results[R_PER_MEAN] = (int)(dtSum / m);
+        results[R_PER_MIN] = (int)dtMin;
+        results[R_PER_MAX] = (int)dtMax;
+        results[R_H21] = b21; results[R_H22] = b22; results[R_H23] = b23;
+        results[R_H25] = b25; results[R_H30] = b30; results[R_HOVER] = bOver;
+        results[R_RD_MEAN] = (int)(rdSum / (n > 0 ? n : 1));
+        results[R_RD_MAX] = (int)rdMax;
+        results[R_ERRS] = i2cErrors - errs0;
+        results[R_RATE_MEAN] = (int)rMean;
+        results[R_RATE_SD] = (int)rSd;
+        results[R_RATE_MIN] = rMin;
+        results[R_RATE_MAX] = rMax;
+        results[R_HEAD_MEAS] = (int)headMeas;
+        results[R_HEAD_NOM] = (int)headNom;
         char b[200];
         snprintf(b, sizeof(b),
                  "n=%d period_us mean=%ld min=%ld max=%ld hist(<=21,22,23,25,30,>30)=%d,%d,%d,%d,%d,%d",
@@ -398,6 +435,7 @@ namespace roversaspike {
         savedCount = 0;
         saving = true;
         i2cErrors = 0;
+        memset(results, 0, sizeof(results));
         emitLine("RUN", "drive suite, cable-free; result saved in memory");
         if (!ensureReady())
         {
@@ -438,8 +476,9 @@ namespace roversaspike {
         emitLine("RUN", b);
         for (int i = 0; i < savedCount; i++)
         {
-            uBit.serial.send((uint8_t *)savedLines[i], strlen(savedLines[i]), SYNC_SLEEP);
-            uBit.serial.send((uint8_t *)"\r\n", 2, SYNC_SLEEP);
+            char out[164];
+            snprintf(out, sizeof(out), "%s\r\n", savedLines[i]);
+            uBit.serial.send(ManagedString(out));
             uBit.sleep(5);
         }
         savedCount = 0;
@@ -452,6 +491,29 @@ namespace roversaspike {
     {
 #if MICROBIT_CODAL
         return savedCount;
+#else
+        return 0;
+#endif
+    }
+
+    /* Number i of the last loop/bias run (see the enum at the top). */
+    //%
+    int driveResult(int i)
+    {
+#if MICROBIT_CODAL
+        if (i < 0 || i >= R_COUNT) return 0;
+        return results[i];
+#else
+        return 0;
+#endif
+    }
+
+    /* How many numbers driveResult can return. */
+    //%
+    int driveResultCount()
+    {
+#if MICROBIT_CODAL
+        return R_COUNT;
 #else
         return 0;
 #endif

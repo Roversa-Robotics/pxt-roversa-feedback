@@ -33,4 +33,14 @@ namespace roversaspike {
     export function savedPending(): number {
         return 0; // simulator fallback
     }
+
+    //% shim=roversaspike::driveResult
+    export function driveResult(i: number): number {
+        return 0; // simulator fallback
+    }
+
+    //% shim=roversaspike::driveResultCount
+    export function driveResultCount(): number {
+        return 0; // simulator fallback
+    }
 }

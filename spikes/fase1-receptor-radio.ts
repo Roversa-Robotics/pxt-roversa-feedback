@@ -3,7 +3,10 @@
  * ---------------------------------------------------------------------------
  * Va en una micro:bit APARTE, conectada por USB al computador, que se queda
  * conectada (por eso no se reinicia). Recibe lo que manda el robot al pulsar
- * B después de la prueba con motores y lo imprime por serie.
+ * al terminar la prueba con motores (y otra vez si se pulsa B en el robot)
+ * y lo imprime por serie. Sirve para las dos versiones del spike: la TS
+ * (fase1-giroscopio-i2c.ts) y la C++ (spike-native-test.ts); ambas mandan
+ * los mismos nombres en las mismas unidades (us, mdps, mdeg, mLSB).
  *
  * CÓMO USARLO
  *   1. Crea un proyecto nuevo en MakeCode, cambia a JavaScript y pega este
@@ -42,6 +45,7 @@ radio.onReceivedValue(function (name: string, value: number) {
     if (name == "run") {
         received = 0
         serial.writeLine("F1R|" + robotSerial + "|inicio de una corrida")
+        return   // "run" no es un dato: no se cuenta
     }
     if (name == "fin") {
         const verdict = (received >= value) ? "COMPLETO" : "FALTAN"

@@ -47,17 +47,23 @@ numbers decide.
 ## Run arm A — native C++
 
 1. Edit `BOARD` and `ROBOT` at the top of `spike-native.cpp`.
-2. Push this branch, then in <https://makecode.microbit.org> →
-   **Import → Import URL**:
+2. In <https://makecode.microbit.org> → **Import → Import URL**:
    ```
-   https://github.com/Roversa-Robotics/pxt-roversa-feedback#research/phase0-native-spike
+   https://github.com/Roversa-Robotics/pxt-roversa-feedback
    ```
+   MakeCode's Import URL does not open branches, so the spike lives on
+   `main` of this fork (no release tag is cut for it).
    MakeCode compiles the C++ on its build service (first build is slower).
 3. Download the `.hex`, flash, open serial at 115200.
 4. On start the display shows **42** → Spike 1 (native C++ runs) PASS.
    - **B** → stationary suite (T1–T4, T6, T7).
    - **Logo (hold)** → cable-free drive suite; unplug during the
-     countdown, then reconnect and press **B** to dump the saved lines.
+     countdown. **Plugging the cable back in resets the micro:bit and
+     wipes the result**, so at the end the robot sends the numbers over
+     radio (group 42) to a second micro:bit running
+     `spikes/fase1-receptor-radio.ts` (cable plugged into the computer),
+     and scrolls the gyro heading ("H" + degrees). If the receiver says
+     `FALTAN`, press **B** on the robot *without* the cable to resend.
 5. Native lines are tagged `F1C|...`.
 
 ## Run arm B — TypeScript
@@ -66,17 +72,34 @@ Follow the headers in `spikes/fase1-giroscopio-i2c.ts` (paste into a fresh
 MakeCode JavaScript project; optionally flash
 `spikes/fase1-receptor-radio.ts` to a second micro:bit to capture the
 cable-free drive over radio). TS lines are tagged `F1|...` (and `F1R|...`
-from the receiver). These files were written but **not yet compiled
+from the receiver, same radio names and units as the C++ arm). These files were written but **not yet compiled
 against MakeCode** — expect to fix a few real-API errors on first import.
 
 ## Findings (fill in — one row per board)
 
 | Board | Arm | T1 whoami | T4 period mean/jitter (us) | T3 bias sd | Drive deviation (mm) | Notes |
 |---|---|---|---|---|---|---|
-| 2.1.4 | C++ | | | | | |
+| 2.1.4 | C++ | 0x6A @ 0x6B ✅ | 22 540 – 23 996 (`sleep(20)`) | ≈3.8 LSB (still run) | spun left (to check) | 42 ✅, T2 ✅, read ≈0.56 ms. See notes below |
 | 2.1.4 | TS  | | | | | |
 | 2.1.6 | C++ | | | | | |
 | 2.1.6 | TS  | | | | | |
+
+### Notes — 2.1.4, C++ arm, 21 Dec 2026
+
+- **Both Phase 0 gates pass on 2.1.4:** the native block returns 42, and
+  extension C++ reaches the LSM6 on `uBit.i2c` (WHO_AM_I 0x6A at 0x6B,
+  CTRL3_C/CTRL2_G read back).
+- **The ~24 ms loop is not a TypeScript problem.** `uBit.sleep(20)` in
+  C++ also gives ~24 ms. The T6 sweep shows sleeps land on a 4 ms grid
+  (pause 1 → 4 ms, 6–7 → 8, 11–12 → 12, 13 → 16, 17–19 → 20, 20 → 24):
+  pause + I2C read (~0.6 ms) rounded up to the next scheduler tick.
+  `sleep(18)` gives 20 ms; `sleep(12)` + `target_wait_us` gives
+  19.8–19.9 ms with ~0.1 ms spread. `target_wait_us` alone runs ~0.6 ms
+  short (19.4 ms). The TS arm's T6/T7 will show whether `basic.pause(18)`
+  gets the same 20 ms.
+- First serial logs dropped characters in the C++ lines only (TS lines
+  were clean): fixed by sending like `serial.writeLine` does.
+- Drive suite result lost on reconnect (reset) → radio added.
 
 **Decision (Option A native vs Option B TypeScript), and why:**
 

@@ -36,8 +36,11 @@
  *          Marca con cinta el punto de salida y la línea recta de referencia.
  *       c. T3 mide el sesgo; T5a avanza 3 s con lecturas a 50 Hz; T5b avanza
  *          3 s SIN lecturas, desde el mismo punto de salida.
- *       d. Al terminar (palomita), vuelve a conectar el cable y pulsa B: se
- *          vuelcan por serie las líneas guardadas.
+ *       d. Al terminar, el robot manda los números por radio al receptor
+ *          (spikes/fase1-receptor-radio.ts en otra micro:bit con cable) y
+ *          muestra en pantalla el rumbo medido ("H" y grados). Si al receptor
+ *          le faltó algo, pulsa B en el robot SIN conectar el cable: reenvía.
+ *          Reconectar el cable reinicia la micro:bit y borra el resultado.
  *     Anota para T5a y T5b cuánto se desvió el robot de la línea (mm) y hacia
  *     qué lado. Esta prueba no mide los pulsos de los servos; compara si el
  *     robot avanza igual con y sin lecturas (o mira P1/P2 con osciloscopio).
@@ -85,6 +88,38 @@ let i2cErrors = 0
 
 let saved: string[] = []
 let saving = false
+
+// Números del último lazo y del último sesgo, para mandarlos por radio al
+// receptor (spikes/fase1-receptor-radio.ts): al reconectar el cable la
+// micro:bit se reinicia y se pierde lo guardado. Mismos nombres, orden y
+// unidades que la versión C++ (spike-native-test.ts): us, mdps, mdeg, mLSB.
+const RADIO_GROUP = 42
+const RESULT_NAMES = [
+    "n", "perMean", "perMin", "perMax",
+    "h21", "h22", "h23", "h25", "h30", "hOver",
+    "rdMean", "rdMax", "errs",
+    "rateMean", "rateSd", "rateMin", "rateMax",
+    "headMeas", "headNom",
+    "biasM", "biasSd", "moved"
+]
+let results: number[] = []
+for (let i = 0; i < RESULT_NAMES.length; i++) results.push(0)
+let haveDrive = false
+
+function setResult(name: string, value: number) {
+    const i = RESULT_NAMES.indexOf(name)
+    if (i >= 0) results[i] = Math.round(value)
+}
+
+function sendDriveResult() {
+    radio.sendValue("run", 1)
+    basic.pause(50)
+    for (let i = 0; i < RESULT_NAMES.length; i++) {
+        radio.sendValue(RESULT_NAMES[i], results[i])
+        basic.pause(50)
+    }
+    radio.sendValue("fin", RESULT_NAMES.length)
+}
 
 function log(tag: string, text: string) {
     const line = "F1|" + BOARD + "|" + ROBOT + "|" + tag + "|" + text
@@ -203,6 +238,9 @@ function testBias() {
     // Comprobación gruesa: más de 400 LSB (unos 7 dps) entre mínimo y máximo
     // con el robot quieto indica que se movió durante la medición.
     const moved = (max - min) > 400
+    setResult("biasM", mean * 1000)
+    setResult("biasSd", sd * 1000)
+    setResult("moved", moved ? 1 : 0)
     log("T3", "n=" + BIAS_SAMPLES + " bias_lsb=" + r2(mean) + " sd_lsb=" + r2(sd)
         + " min=" + min + " max=" + max + " dur_ms=" + Math.round(dur / 1000)
         + " errs=" + (i2cErrors - errs0) + (moved ? " WARN_SE_MOVIO" : ""))
@@ -265,6 +303,21 @@ function sampleLoop(tag: string, durationMs: number) {
     const m = Math.max(1, n - 1)
     const rMean = rSum / n
     const rSd = Math.sqrt(Math.max(0, rSumSq / n - rMean * rMean))
+    setResult("n", n)
+    setResult("perMean", dtSum / m)
+    setResult("perMin", dtMin)
+    setResult("perMax", dtMax)
+    setResult("h21", b21); setResult("h22", b22); setResult("h23", b23)
+    setResult("h25", b25); setResult("h30", b30); setResult("hOver", bOver)
+    setResult("rdMean", rdSum / n)
+    setResult("rdMax", rdMax)
+    setResult("errs", i2cErrors - errs0)
+    setResult("rateMean", rMean * 1000)
+    setResult("rateSd", rSd * 1000)
+    setResult("rateMin", rMin * 1000)
+    setResult("rateMax", rMax * 1000)
+    setResult("headMeas", headMeas * 1000)
+    setResult("headNom", headNom * 1000)
     log(tag, "n=" + n + " periodo_ms media=" + r2(dtSum / m / 1000)
         + " min=" + r2(dtMin / 1000) + " max=" + r2(dtMax / 1000)
         + " hist(<=21,<=22,<=23,<=25,<=30,>30)="
@@ -421,6 +474,11 @@ function driveSuite() {
     log("T5b", "fin; comparar con T5a (desviación de la línea, mm y lado)")
     log("RUN", "fin prueba con motores; conecta el cable y pulsa B para volcar")
     saving = false
+    haveDrive = true
+    sendDriveResult()
+    // Rumbo del giroscopio en T5a, en grados enteros
+    // (se espera + = giro a la izquierda en 2.1.4; el signo se invierte en 2.1.6).
+    basic.showString("H" + Math.round(results[RESULT_NAMES.indexOf("headMeas")] / 1000))
     basic.showIcon(IconNames.Yes)
 }
 
@@ -431,8 +489,12 @@ function driveSuite() {
 input.onButtonPressed(Button.B, function () {
     if (busy) return
     busy = true
-    if (saved.length > 0) {
-        dumpSaved()
+    if (haveDrive) {
+        // Sin cable: reenvía por radio. Si se reconectó el cable, la micro:bit
+        // ya se reinició, haveDrive es false y corre la prueba quieta.
+        sendDriveResult()
+        if (saved.length > 0) dumpSaved()
+        haveDrive = false
         basic.showIcon(IconNames.Yes)
     } else {
         stationarySuite()
@@ -447,5 +509,7 @@ input.onLogoEvent(TouchButtonEvent.LongPressed, function () {
     busy = false
 })
 
+radio.setGroup(RADIO_GROUP)
+radio.setTransmitPower(7)
 log("RUN", "listo. B = prueba quieta (o volcar resultado guardado). Logo (mantener) = prueba con motores sin cable.")
 basic.showString("F1")
