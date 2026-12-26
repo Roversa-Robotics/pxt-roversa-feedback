@@ -520,10 +520,14 @@ namespace roversa {
     // driving (sd about 2.7 dps) and the servos lag, so the damping is lower and
     // the rate is smoothed. The integral is higher: 0.3 took about 10 s to remove
     // the steady heading error (2.5-4 degrees on robot B), 1.0 takes about 2 s.
+    // Backwards has its own, softer set: the caster then leads, which is unstable
+    // like pushing a cart backwards, and at 150 us robot B wobbled (rate spread
+    // about 40 dps) with the forward set. The firmware also pulls about half as
+    // hard backwards (heading 1.5). Index 0 is forwards, 1 backwards.
     // setGyroGains() changes them for testing.
-    let gyroKpRate = 0.4
-    let gyroKpHeading = 3.0
-    let gyroKiHeading = 1.0
+    let gyroKpRate = [0.4, 0.4]
+    let gyroKpHeading = [3.0, 1.5]
+    let gyroKiHeading = [1.0, 0.5]
     const RATE_SMOOTHING = 0.5        // share of each new rate reading in the smoothed rate
     // One firmware unit on both wheels is 8 us each way: 16 us of difference.
     const US_PER_CORRECTION = 16
@@ -758,7 +762,7 @@ namespace roversa {
         let heading = 0       // degrees turned since the start, left positive
         const side = dir > 0 ? 0 : 1
         const sameSpeeds = Math.abs(learnedLeftUs[side] - leftUs) < 1 && Math.abs(learnedRightUs[side] - rightUs) < 1
-        const ki = Math.max(0.01, gyroKiHeading)
+        const ki = Math.max(0.01, gyroKiHeading[side])
         const maxIntegral = MAX_DIFFERENCE_US / (US_PER_CORRECTION * ki)
         let integral = sameSpeeds ? clamp(learnedCorrection[side] / ki, -maxIntegral, maxIntegral) : 0
         lastStartUs = ki * integral * US_PER_CORRECTION
@@ -787,7 +791,7 @@ namespace roversa {
             heading += rate * dt
             smoothRate += RATE_SMOOTHING * (rate - smoothRate)
             integral = clamp(integral + heading * dt, -maxIntegral, maxIntegral)
-            let correction = gyroKpRate * smoothRate + gyroKpHeading * heading + ki * integral
+            let correction = gyroKpRate[side] * smoothRate + gyroKpHeading[side] * heading + ki * integral
             if (!gyroCorrectionOn) correction = 0
             const applied = setWheelsWithCorrection(dir, leftUs, rightUs, correction * US_PER_CORRECTION)
             if (applied > maxDifference) maxDifference = applied
@@ -969,11 +973,12 @@ namespace roversa {
 
     /**
      * For testing only: set the gyro drive's gains (see gyroKpRate above), in
-     * firmware units. Not a block.
+     * firmware units, for forwards (backwards false) or backwards. Not a block.
      */
-    export function setGyroGains(rate: number, heading: number, integral: number): void {
-        gyroKpRate = rate
-        gyroKpHeading = heading
-        gyroKiHeading = integral
+    export function setGyroGains(backwards: boolean, rate: number, heading: number, integral: number): void {
+        const side = backwards ? 1 : 0
+        gyroKpRate[side] = rate
+        gyroKpHeading[side] = heading
+        gyroKiHeading[side] = integral
     }
 }

@@ -429,12 +429,16 @@ const GROUP_F_SPEED = 80
    Keep it short enough for your floor or table. */
 const GROUP_F_MM = 300
 /* Gyro drive gains for group F test 1, in firmware units: on the yaw rate
-   (damping), on the heading, and on its integral. The firmware's are 1.0, 3.0,
-   0.3. If the robot shakes, lower the first; if it settles beside the line,
-   raise the last. */
+   (damping), on the heading, and on its integral; forwards, then backwards.
+   The firmware's are 1.0, 3.0, 0.3 forwards and 0.6, 1.5, 0.1 backwards.
+   If the robot shakes, lower the heading gain (or the rate one); if it settles
+   beside the line, raise the integral. */
 const GROUP_F_KP_RATE = 0.4
 const GROUP_F_KP_HEADING = 3.0
 const GROUP_F_KI = 1.0
+const GROUP_F_BACK_KP_RATE = 0.4
+const GROUP_F_BACK_KP_HEADING = 1.5
+const GROUP_F_BACK_KI = 0.5
 
 datalogger.includeTimestamp(FlashLogTimeStampFormat.None)
 datalogger.mirrorToSerial(true)
@@ -522,7 +526,8 @@ input.onLogoEvent(TouchButtonEvent.Pressed, function () {
 
     roversa.setSpeed(GROUP_F_SPEED)
     roversa.setGyroCorrection(run == "gyro")
-    roversa.setGyroGains(GROUP_F_KP_RATE, GROUP_F_KP_HEADING, GROUP_F_KI)
+    roversa.setGyroGains(false, GROUP_F_KP_RATE, GROUP_F_KP_HEADING, GROUP_F_KI)
+    roversa.setGyroGains(true, GROUP_F_BACK_KP_RATE, GROUP_F_BACK_KP_HEADING, GROUP_F_BACK_KI)
     roversa.calibrateGyro()
     roversa.driveForwardsGyro(GROUP_F_MM)
     logGyroLeg(run, "out")
