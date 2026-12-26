@@ -10,7 +10,7 @@ Two arms are provided so they can be compared field by field:
 | Arm | Where the 50 Hz loop runs | Files | How it's delivered |
 |---|---|---|---|
 | **A — Native C++** | In C++ (`uBit.i2c`), like the firmware | `spike-native.cpp`, `spike-native.ts`, `spike-native-test.ts` (root) | Built as part of this extension branch |
-| **B — TypeScript I2C** | In TypeScript (`pins.i2c*`) | `spikes/fase1-giroscopio-i2c.ts` + `spikes/fase1-receptor-radio.ts` | Pasted into a fresh MakeCode project |
+| **B — TypeScript I2C** | In TypeScript (`pins.i2c*`) | `fase1-giroscopio-i2c.ts` (root) | Same imported project, `ROLE = 2` |
 
 Both read the **same** LSM6 registers, use the **same** 416 Hz / ±500 dps
 config and the **same** 17.5 mdps/LSB scale (matching firmware `Imu.cpp`),
@@ -61,19 +61,29 @@ numbers decide.
      countdown. **Plugging the cable back in resets the micro:bit and
      wipes the result**, so at the end the robot sends the numbers over
      radio (group 42) to a second micro:bit running
-     `spikes/fase1-receptor-radio.ts` (cable plugged into the computer),
+     `radio-receiver.ts` (`ROLE = 3`, cable plugged into the computer),
      and scrolls the gyro heading ("H" + degrees). If the receiver says
      `FALTAN`, press **B** on the robot *without* the cable to resend.
 5. Native lines are tagged `F1C|...`.
 
 ## Run arm B — TypeScript
 
-Follow the headers in `spikes/fase1-giroscopio-i2c.ts` (paste into a fresh
-MakeCode JavaScript project; optionally flash
-`spikes/fase1-receptor-radio.ts` to a second micro:bit to capture the
-cable-free drive over radio). TS lines are tagged `F1|...` (and `F1R|...`
-from the receiver, same radio names and units as the C++ arm). These files were written but **not yet compiled
-against MakeCode** — expect to fix a few real-API errors on first import.
+Same imported project. MakeCode only sees files in the repo root and
+compiles every test file into one program, so the three spike programs
+(`spike-native-test.ts`, `fase1-giroscopio-i2c.ts`, `radio-receiver.ts`)
+live together as `testFiles` and **`ROLE` at the top of
+`spike-native-test.ts`** picks which one a micro:bit runs:
+`1` = robot, C++ arm; `2` = robot, TS arm; `3` = radio receiver. Change
+`ROLE`, download, flash; repeat per micro:bit. Edit `BOARD`/`ROBOT` at the
+top of `fase1-giroscopio-i2c.ts` for the TS arm. TS lines are tagged
+`F1|...`, receiver lines `F1R|...` (same radio names and units for both
+arms). Because they are `testFiles`, none of this is compiled for people
+who add the extension to their own projects.
+
+Use **one** serial reader per micro:bit (either MakeCode's console or
+`screen`, not both, and close other tabs paired over WebUSB): lines from
+TS code were garbled too on 25 Dec, so the dropped characters are on the
+computer side, not in the C++ arm.
 
 ## Findings (fill in — one row per board)
 
@@ -97,8 +107,10 @@ against MakeCode** — expect to fix a few real-API errors on first import.
   19.8–19.9 ms with ~0.1 ms spread. `target_wait_us` alone runs ~0.6 ms
   short (19.4 ms). The TS arm's T6/T7 will show whether `basic.pause(18)`
   gets the same 20 ms.
-- First serial logs dropped characters in the C++ lines only (TS lines
-  were clean): fixed by sending like `serial.writeLine` does.
+- Serial logs dropped characters. First seen only on C++ lines, but on
+  25 Dec TS lines (receiver) were garbled too, so the cause is most likely
+  on the computer side (two readers on one port). The C++ now sends like
+  `serial.writeLine` anyway.
 - Drive suite result lost on reconnect (reset) → radio added.
 
 **Decision (Option A native vs Option B TypeScript), and why:**

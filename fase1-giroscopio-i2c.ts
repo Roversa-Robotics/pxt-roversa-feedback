@@ -7,13 +7,12 @@
  *   3. ¿Qué período real tiene un lazo de 50 Hz en TypeScript y cuánto varía?
  *   4. ¿Cómo se comporta la lectura con los motores en marcha?
  *
- * Este archivo NO es parte de la extensión. No está en pxt.json y no se
- * publica. Se pega en un proyecto NUEVO de MakeCode (no en el fork abierto
- * como proyecto, porque test.ts usa los mismos botones).
+ * Este archivo es un archivo de prueba (testFiles en pxt.json): solo se
+ * compila al abrir este repo como proyecto en MakeCode, no para quien usa
+ * la extensión. Corre cuando ROLE = 2 en spike-native-test.ts.
  *
  * CÓMO USARLO
- *   1. En makecode.microbit.org crea un proyecto nuevo, cambia a JavaScript y
- *      reemplaza todo main.ts con este archivo.
+ *   1. Importa el repo en MakeCode y pon ROLE = 2 en spike-native-test.ts.
  *   2. Edita BOARD y ROBOT aquí abajo para que el registro diga qué se probó.
  *   3. Descarga el .hex y pásalo a la micro:bit puesta en un Roversa V2.
  *   4. Abre la consola serie (MakeCode: "Show console Device", o en Mac
@@ -37,7 +36,7 @@
  *       c. T3 mide el sesgo; T5a avanza 3 s con lecturas a 50 Hz; T5b avanza
  *          3 s SIN lecturas, desde el mismo punto de salida.
  *       d. Al terminar, el robot manda los números por radio al receptor
- *          (spikes/fase1-receptor-radio.ts en otra micro:bit con cable) y
+ *          (ROLE = 3 en otra micro:bit con cable) y
  *          muestra en pantalla el rumbo medido ("H" y grados). Si al receptor
  *          le faltó algo, pulsa B en el robot SIN conectar el cable: reenvía.
  *          Reconectar el cable reinicia la micro:bit y borra el resultado.
@@ -90,7 +89,7 @@ let saved: string[] = []
 let saving = false
 
 // Números del último lazo y del último sesgo, para mandarlos por radio al
-// receptor (spikes/fase1-receptor-radio.ts): al reconectar el cable la
+// receptor (radio-receiver.ts, ROLE = 3): al reconectar el cable la
 // micro:bit se reinicia y se pierde lo guardado. Mismos nombres, orden y
 // unidades que la versión C++ (spike-native-test.ts): us, mdps, mdeg, mLSB.
 const GROUP_R = 42
@@ -103,7 +102,6 @@ const RESULT_NAMES_R = [
     "biasM", "biasSd", "moved"
 ]
 let results: number[] = []
-for (let i = 0; i < RESULT_NAMES_R.length; i++) results.push(0)
 let haveDrive_r = false
 
 function setResult(name: string, value: number) {
@@ -486,30 +484,37 @@ function driveSuite() {
 
 // B: si hay un resultado guardado de la prueba con motores, lo vuelca por
 // serie (y lo borra); si no, corre la prueba quieta.
-input.onButtonPressed(Button.B, function () {
-    if (busy_r) return
-    busy_r = true
-    if (haveDrive_r) {
-        // Sin cable: reenvía por radio. Si se reconectó el cable, la micro:bit
-        // ya se reinició, haveDrive_r es false y corre la prueba quieta.
-        sendDriveResult()
-        if (saved.length > 0) dumpSaved()
-        haveDrive_r = false
-        basic.showIcon(IconNames.Yes)
-    } else {
-        stationarySuite()
-    }
-    busy_r = false
-})
+// Arranque: lo llama spike-native-test.ts cuando ROLE = 2. Todo lo que corre
+// al iniciar va aquí dentro, porque este archivo se compila junto con los
+// otros dos programas del spike en el mismo proyecto.
+function startSpikeTs() {
+    for (let i = 0; i < RESULT_NAMES_R.length; i++) results.push(0)
 
-input.onLogoEvent(TouchButtonEvent.LongPressed, function () {
-    if (busy_r) return
-    busy_r = true
-    driveSuite()
-    busy_r = false
-})
+    input.onButtonPressed(Button.B, function () {
+        if (busy_r) return
+        busy_r = true
+        if (haveDrive_r) {
+            // Sin cable: reenvía por radio. Si se reconectó el cable, la micro:bit
+            // ya se reinició, haveDrive_r es false y corre la prueba quieta.
+            sendDriveResult()
+            if (saved.length > 0) dumpSaved()
+            haveDrive_r = false
+            basic.showIcon(IconNames.Yes)
+        } else {
+            stationarySuite()
+        }
+        busy_r = false
+    })
 
-radio.setGroup(GROUP_R)
-radio.setTransmitPower(7)
-log("RUN", "listo. B = prueba quieta (o volcar resultado guardado). Logo (mantener) = prueba con motores sin cable.")
-basic.showString("F1")
+    input.onLogoEvent(TouchButtonEvent.LongPressed, function () {
+        if (busy_r) return
+        busy_r = true
+        driveSuite()
+        busy_r = false
+    })
+
+    radio.setGroup(GROUP_R)
+    radio.setTransmitPower(7)
+    log("RUN", "listo. B = prueba quieta (o volcar resultado guardado). Logo (mantener) = prueba con motores sin cable.")
+    basic.showString("F1")
+}

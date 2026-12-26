@@ -4,7 +4,7 @@
 #include <string.h>
 
 /*
- * Phase 0 spike -- NATIVE C++ counterpart of spikes/fase1-giroscopio-i2c.ts
+ * Phase 0 spike -- NATIVE C++ counterpart of fase1-giroscopio-i2c.ts
  * -------------------------------------------------------------------------
  * Same questions, same LSM6 registers, same 50 Hz loop as the TypeScript
  * spike, but the sampling loop runs in native C++ instead of TypeScript.

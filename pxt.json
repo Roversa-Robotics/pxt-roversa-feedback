@@ -12,11 +12,11 @@
         "spike-native.cpp",
         "spike-native.ts",
         "_locales/es/roversa-strings.json",
-        "_locales/es/roversa-jsdoc-strings.json",
-        "radio-receiver.ts",
-        "fase1-giroscopio-i2c.ts"
+        "_locales/es/roversa-jsdoc-strings.json"
     ],
     "testFiles": [
+        "fase1-giroscopio-i2c.ts",
+        "radio-receiver.ts",
         "spike-native-test.ts"
     ],
     "testDependencies": {
