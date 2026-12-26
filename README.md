@@ -190,12 +190,43 @@ roversa.turnLeft(90)
 ```
 *Turns left through the requested degrees and then stops. Needs the full-turn calibration tuned to be accurate, as it uses a simple turn, wait, stop method.*
 
+### Gyro
+
+Roversa has a gyroscope that measures how fast it turns. The gyro blocks use it to keep the robot on a straight line while it drives, correcting the wheels 50 times a second, so small differences between the two motors no longer make it curve. They drive the same distance as the blocks above and use the same step size, speed and steer trim.
+
+The first gyro block in a program measures the gyro for half a second, and the robot must be still while it does. Use `calibrate gyro (hold still)` at the start of the program to do this at a moment you choose. If the micro:bit is not in a Roversa, or in the simulator, the gyro blocks drive by time like the blocks above.
+
+```block
+roversa.forwardGyro()
+```
+*Drives forward one step in a straight line using the gyro, then stops*
+```block
+roversa.backwardGyro()
+```
+*Drives backward one step in a straight line using the gyro, then stops*
+```block
+roversa.driveForwardsGyro(300)
+```
+*Drives forwards the requested distance in a straight line using the gyro, then stops*
+```block
+roversa.driveBackwardsGyro(300)
+```
+*Drives backwards the requested distance in a straight line using the gyro, then stops*
+```block
+roversa.calibrateGyro()
+```
+*Measures the gyro while the robot is held still, about 1.5 seconds*
+```block
+roversa.gyroFound()
+```
+*True when the gyro answers*
+
 ## Testing
 
 The test suite lives in [test.ts](test.ts). It covers every block in the extension,
-split into five groups: one group of automatic checks on the calibration values, which
-runs on start and needs no hardware, and four manual groups that drive a real Roversa
-from the micro:bit buttons.
+split into six groups: one group of automatic checks on the calibration values, which
+runs on start and needs no hardware, and five manual groups that drive a real Roversa
+from the micro:bit buttons and logo.
 
 How to run the tests, what each group should do, and the pass and fail criteria for
 each one are documented in the comment block at the top of `test.ts`.

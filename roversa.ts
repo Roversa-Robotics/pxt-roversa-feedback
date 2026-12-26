@@ -50,7 +50,7 @@ enum RoversaDirection {
  * Blocks for driving the Roversa robot
  */
 //% weight=100 color=#d55e00 icon="" block="Roversa"
-//% groups="['Buttons', 'Basic', 'Advanced', 'Steering calibration', 'Distance calibration', 'Turn calibration']"
+//% groups="['Buttons', 'Basic', 'Advanced', 'Gyro', 'Steering calibration', 'Distance calibration', 'Turn calibration']"
 namespace roversa {
     /**
      * **********************************************************************************************************************************************
@@ -472,5 +472,344 @@ namespace roversa {
     //% milliseconds.min=1 milliseconds.defl=2000
     export function setTurnTime(milliseconds: number): void {
         numberOfDegreesPerSec = 360 * milliSecInASecond /  Math.max(1, milliseconds)
+    }
+
+    /**
+     * **********************************************************************************************************************************************
+     * Gyro straight-drive
+     *
+     * Ported from the standalone firmware's heading hold (forwardStraight() in
+     * roversa-firmware's Roversa.cpp, 3.2.x): same LSM6 set-up, same gains, same
+     * yaw-sign detection. Decided and measured on 2.1.4 boards in the Phase 0 spike
+     * (research/phase0-native-spike, SPIKE.md). Differences from the firmware:
+     *   - The loop is paced against a deadline and integrates the MEASURED time
+     *     step: basic.pause(20) lands on a 4 ms scheduler grid and gave 24 ms loops.
+     *   - Heading is held per block: each drive keeps the heading it started with.
+     *   - The correction is split between the wheels: it speeds up the slow wheel
+     *     only as far as the servo allows, and slows the fast one for the rest, so
+     *     the default 80% speed (already near the servo's top) still corrects.
+     *   - No learned bias, bump detection or gyro turns yet.
+     * Without a gyro (micro:bit not in a Roversa, a board without one, or the
+     * simulator) the gyro blocks drive exactly like their timed counterparts.
+     ************************************************************************************************************************************************/
+
+    const GYRO_ADDR_B = 0x6B          // SA0 = VDD, the Roversa default
+    const GYRO_ADDR_A = 0x6A          // SA0 = GND
+    const GYRO_WHO_AM_I = 0x0F
+    const GYRO_CTRL1_XL = 0x10
+    const GYRO_CTRL2_G = 0x11
+    const GYRO_CTRL3_C = 0x12
+    const GYRO_OUTZ_L_G = 0x26
+    const GYRO_OUTZ_L_A = 0x2C
+    const GYRO_DPS_PER_LSB = 0.0175   // +/-500 dps
+    const ACCEL_HALF_G_LSB = 8192     // +/-2 g
+    const GYRO_MOVED_SPREAD = 400     // LSB between min and max: the robot moved
+
+    const GYRO_LOOP_US = 20000        // 50 Hz, like the firmware
+    // Firmware gains, in % of its 800 us servo swing, added to both wheels.
+    const KP_RATE = 1.0               // per dps
+    const KP_HEADING = 3.0            // per degree
+    const KI_HEADING = 0.3            // per degree * second
+    // One firmware unit on both wheels is 8 us each way: 16 us of difference.
+    const US_PER_CORRECTION = 16
+    const MAX_DIFFERENCE_US = 720     // firmware ceiling: 45% each way
+    const SERVO_RAIL_US = 800         // firmware's full speed, 1500 +/- 800 us
+    const MAX_INTEGRAL = MAX_DIFFERENCE_US / (US_PER_CORRECTION * KI_HEADING)
+
+    let gyroState = 0                 // 0 not looked for yet, 1 found, -1 not found
+    let gyroAddr = 0
+    let gyroBias = 0                  // raw Z offset in LSB
+    let gyroCalibrated = false
+    let yawSign = 1                   // -1 when the gyro is mounted upside down (2.1.6)
+    let yawSignDetected = false
+
+    // Numbers from the last gyro drive, for gyroReport().
+    let lastLoops = 0
+    let lastPeriodUs = 0
+    let lastHeading = 0
+    let lastMaxDifference = 0
+
+    function gyroWrite(reg: number, value: number): boolean {
+        const b = pins.createBuffer(2)
+        b.setNumber(NumberFormat.UInt8LE, 0, reg)
+        b.setNumber(NumberFormat.UInt8LE, 1, value)
+        return pins.i2cWriteBuffer(gyroAddr, b, false) == 0
+    }
+
+    function gyroRead(address: number, reg: number, count: number): Buffer {
+        const r = pins.createBuffer(1)
+        r.setNumber(NumberFormat.UInt8LE, 0, reg)
+        pins.i2cWriteBuffer(address, r, true)
+        return pins.i2cReadBuffer(address, count, false)
+    }
+
+    function gyroRawZ(): number {
+        return gyroRead(gyroAddr, GYRO_OUTZ_L_G, 2).getNumber(NumberFormat.Int16LE, 0)
+    }
+
+    /* Yaw rate in degrees per second, counter-clockwise (left) positive. */
+    function yawRate(): number {
+        return (gyroRawZ() - gyroBias) * yawSign * GYRO_DPS_PER_LSB
+    }
+
+    /* Look for the LSM6 and configure it like the firmware: 416 Hz, +/-500 dps. */
+    function gyroFind(): boolean {
+        gyroState = -1
+        gyroAddr = 0
+        const addresses = [GYRO_ADDR_B, GYRO_ADDR_A]
+        for (let i = 0; i < addresses.length; i++) {
+            const id = gyroRead(addresses[i], GYRO_WHO_AM_I, 1).getNumber(NumberFormat.UInt8LE, 0)
+            if (id == 0x6A || id == 0x6C) {   // LSM6DS3TR-C or LSM6DSO
+                gyroAddr = addresses[i]
+                break
+            }
+        }
+        if (gyroAddr == 0) return false
+        gyroWrite(GYRO_CTRL3_C, 0x44)        // BDU, register auto-increment
+        gyroWrite(GYRO_CTRL2_G, 0x64)        // 416 Hz, +/-500 dps
+        basic.pause(20)                      // a few output periods before valid samples
+        if (gyroRead(gyroAddr, GYRO_CTRL2_G, 1).getNumber(NumberFormat.UInt8LE, 0) != 0x64) {
+            gyroAddr = 0
+            return false
+        }
+        detectYawSign()
+        gyroState = 1
+        return true
+    }
+
+    /* Boards 2.1.6 mount the gyro upside down, which flips the yaw sign. Like the
+       firmware, read gravity on the accelerometer's Z axis: positive is face up.
+       If the robot is tilted or held, keep the sign found before (face up at first). */
+    function detectYawSign(): void {
+        const previous = gyroRead(gyroAddr, GYRO_CTRL1_XL, 1).getNumber(NumberFormat.UInt8LE, 0)
+        if (!gyroWrite(GYRO_CTRL1_XL, 0x40)) return   // 104 Hz, +/-2 g
+        basic.pause(50)
+        let sum = 0
+        for (let i = 0; i < 16; i++) {
+            sum += gyroRead(gyroAddr, GYRO_OUTZ_L_A, 2).getNumber(NumberFormat.Int16LE, 0)
+            basic.pause(10)
+        }
+        gyroWrite(GYRO_CTRL1_XL, previous)            // accelerometer back off
+        const z = sum / 16
+        if (z > ACCEL_HALF_G_LSB) {
+            yawSign = 1
+            yawSignDetected = true
+        } else if (z < -ACCEL_HALF_G_LSB) {
+            yawSign = -1
+            yawSignDetected = true
+        }
+    }
+
+    /* Measure the gyro's resting offset. The robot must be still. Returns false
+       if it moved during the measurement. */
+    function measureGyroBias(durationMs: number): boolean {
+        let sum = 0
+        let count = 0
+        let low = 100000
+        let high = -100000
+        const end = input.runningTime() + durationMs
+        while (input.runningTime() < end) {
+            const z = gyroRawZ()
+            sum += z
+            count++
+            if (z < low) low = z
+            if (z > high) high = z
+            basic.pause(3)
+        }
+        if (count == 0) return false
+        gyroBias = sum / count
+        return high - low <= GYRO_MOVED_SPREAD
+    }
+
+    /* Find and calibrate the gyro the first time it is needed. */
+    function gyroReady(): boolean {
+        if (gyroState == 0) gyroFind()
+        if (gyroState != 1) return false
+        if (!gyroCalibrated) calibrate(500)
+        return true
+    }
+
+    function calibrate(durationMs: number): void {
+        if (!yawSignDetected) detectYawSign()
+        // Up to three tries if the robot moved; then keep the last one.
+        for (let attempt = 0; attempt < 3; attempt++) {
+            if (measureGyroBias(durationMs)) break
+        }
+        gyroCalibrated = true
+    }
+
+    /* Drive with the given wheel speeds, as pulse offsets in microseconds from
+       stop, plus a correction: positive turns the robot right. dir is 1 forwards,
+       -1 backwards. Neither wheel is ever pushed into reverse. */
+    function setWheelsWithCorrection(dir: number, leftUs: number, rightUs: number, correctionUs: number): number {
+        // Turning right means more left wheel relative to the right one going
+        // forwards, and the opposite going backwards.
+        let m = clamp(dir * correctionUs, -MAX_DIFFERENCE_US, MAX_DIFFERENCE_US)
+        if (m > 0) {
+            const up = Math.min(m / 2, Math.max(0, SERVO_RAIL_US - leftUs))
+            leftUs += up
+            rightUs = Math.max(0, rightUs - (m - up))
+        } else if (m < 0) {
+            const up = Math.min(-m / 2, Math.max(0, SERVO_RAIL_US - rightUs))
+            rightUs += up
+            leftUs = Math.max(0, leftUs - (-m - up))
+        }
+        // The motors are mirrored: forward is above 1500 us on P1, below on P2.
+        pins.servoSetPulse(AnalogPin.P1, 1500 + dir * leftUs)
+        pins.servoSetPulse(AnalogPin.P2, 1500 - dir * rightUs)
+        return Math.abs(m)
+    }
+
+    /* Wait until a time given by input.runningTimeMicros(). basic.pause wakes on
+       a 4 ms grid, so pause until a few ms before, then wait the rest exactly. */
+    function waitUntilMicros(deadline: number): void {
+        let remaining = deadline - input.runningTimeMicros()
+        if (remaining > 5000) basic.pause(Math.idiv(remaining - 5000, 1000))
+        remaining = deadline - input.runningTimeMicros()
+        if (remaining > 0) control.waitMicros(remaining)
+    }
+
+    /**
+     * Drive straight for ms milliseconds, holding the heading the robot started
+     * with. dir is 1 for forwards, -1 for backwards. The base wheel speeds are
+     * the same as driveStraight's (speed and steer trim), so a step covers the
+     * same distance as with the timed blocks.
+     */
+    function driveStraightGyro(dir: number, ms: number): void {
+        if (!gyroReady()) {
+            driveStraight(dir);
+            basic.pause(ms);
+            stop();
+            return;
+        }
+        let trim = dir > 0 ? steerTrimForward : steerTrimBackward;
+        let left = 100;
+        let right = 100;
+        if (trim > 0) {
+            right = 100 - 2 * trim;
+        } else if (trim < 0) {
+            left = 100 + 2 * trim;
+        }
+        // Same pulse widths as setMotors: 1000 us is full speed at 100%.
+        const leftUs = left * speedPercent / 10
+        const rightUs = right * speedPercent / 10
+
+        let heading = 0       // degrees turned since the start, left positive
+        let integral = 0
+        let maxDifference = 0
+        let loops = 0
+        const start = input.runningTimeMicros()
+        let last = start
+        let deadline = start
+        while (input.runningTimeMicros() - start < ms * 1000) {
+            const rate = yawRate()
+            const now = input.runningTimeMicros()
+            const dt = (now - last) / 1000000
+            last = now
+            heading += rate * dt
+            integral = clamp(integral + heading * dt, -MAX_INTEGRAL, MAX_INTEGRAL)
+            const correction = KP_RATE * rate + KP_HEADING * heading + KI_HEADING * integral
+            const applied = setWheelsWithCorrection(dir, leftUs, rightUs, correction * US_PER_CORRECTION)
+            if (applied > maxDifference) maxDifference = applied
+            loops++
+
+            deadline += GYRO_LOOP_US
+            if (deadline < input.runningTimeMicros()) {
+                deadline = input.runningTimeMicros()   // running late: don't try to catch up
+            }
+            waitUntilMicros(deadline)
+        }
+        lastLoops = loops
+        lastPeriodUs = loops > 1 ? Math.idiv(last - start, loops - 1) : 0
+        lastHeading = heading
+        lastMaxDifference = maxDifference
+        stop();
+    }
+
+    /**
+     * Drives forward one step, using the gyro to keep a straight line, and then stops.
+     * The first gyro block measures the gyro while the robot is still, so leave the
+     * robot still for half a second before it. Without a gyro it drives like "drive forward".
+     */
+    //% blockId=roversa_gyro_forward
+    //% group="Gyro" weight=65
+    //% block="drive forward straight (gyro)"
+    export function forwardGyro(): void {
+        driveStraightGyro(1, msPerStep);
+    }
+
+    /**
+     * Drives backward one step, using the gyro to keep a straight line, and then stops.
+     * Without a gyro it drives like "drive backward".
+     */
+    //% blockId=roversa_gyro_backward
+    //% group="Gyro" weight=64
+    //% block="drive backward straight (gyro)"
+    export function backwardGyro(): void {
+        driveStraightGyro(-1, msPerStep);
+    }
+
+    /**
+     * Drives forwards the requested distance (in millimeters), using the gyro to keep
+     * a straight line, and then stops. Without a gyro it drives like "drive forwards".
+     * @param howFar distance to move, eg: 300
+     */
+    //% blockId=roversa_gyro_drive_forwards
+    //% group="Gyro" weight=63
+    //% block="drive forwards %howFar|mm straight (gyro)"
+    export function driveForwardsGyro(howFar: number): void {
+        driveStraightGyro(1, msForDistance(howFar));
+    }
+
+    /**
+     * Drives backwards the requested distance (in millimeters), using the gyro to keep
+     * a straight line, and then stops. Without a gyro it drives like "drive backwards".
+     * @param howFar distance to move, eg: 300
+     */
+    //% blockId=roversa_gyro_drive_backwards
+    //% group="Gyro" weight=62
+    //% block="drive backwards %howFar|mm straight (gyro)"
+    export function driveBackwardsGyro(howFar: number): void {
+        driveStraightGyro(-1, msForDistance(howFar));
+    }
+
+    /**
+     * Measures the gyro while the robot is held still (about 1.5 seconds).
+     * Optional: the first gyro drive does a shorter measurement by itself.
+     * Use this at the start of a program, or again if the gyro drives start to curve.
+     */
+    //% blockId=roversa_gyro_calibrate
+    //% group="Gyro" weight=61
+    //% block="calibrate gyro (hold still)"
+    export function calibrateGyro(): void {
+        if (gyroState != 1) gyroFind()
+        if (gyroState != 1) return
+        calibrate(1500)
+    }
+
+    /**
+     * True when Roversa's gyro answers. Without it, the gyro blocks drive by time only.
+     */
+    //% blockId=roversa_gyro_found
+    //% group="Gyro" weight=60
+    //% block="gyro found"
+    export function gyroFound(): boolean {
+        if (gyroState == 0) gyroFind()
+        return gyroState == 1
+    }
+
+    /**
+     * Numbers from the last gyro drive, for testing: loops run, mean loop period
+     * in microseconds, heading at the end in degrees (left positive), largest wheel
+     * difference applied in microseconds, gyro offset, and yaw sign.
+     * Not a block.
+     */
+    export function gyroReport(): string {
+        return "gyro loops=" + lastLoops
+            + " period_us=" + lastPeriodUs
+            + " heading_deg=" + Math.round(lastHeading * 10) / 10
+            + " max_diff_us=" + Math.round(lastMaxDifference)
+            + " bias_lsb=" + Math.round(gyroBias * 10) / 10
+            + " yaw_sign=" + yawSign + (yawSignDetected ? "" : "(default)")
     }
 }

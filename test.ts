@@ -3,12 +3,13 @@
  * Roversa extension test suite
  *
  * WHAT THIS COVERS
- * Every block the extension exports, in five groups:
+ * Every block the extension exports, in six groups:
  *   A. Calibration state          automatic, no hardware needed
  *   B. Basic movement             manual, needs a Roversa on the floor
  *   C. Advanced movement          manual, needs a Roversa on the floor
  *   D. Calibration test blocks    manual, needs a Roversa on the floor
  *   E. Buttons and events         manual, needs a Roversa's buttons
+ *   F. Gyro straight-drive        manual, needs a Roversa on the floor
  *
  * HOW TO RUN
  *   1. Open this repository in MakeCode (makecode.microbit.org, "Import" the repo URL).
@@ -25,6 +26,7 @@
  *   C   hold button B down, then touch and hold the micro:bit logo
  *   D   touch and hold the logo on its own, without button B
  *   E   nothing, it is always live: just press the Roversa buttons
+ *   F   tap the logo (gyro run); hold button B, then tap the logo (timed run, to compare)
  *
  *   For group C, press and hold button B FIRST, then touch the logo, and keep B held
  *   until the robot moves. The order matters. A micro:bit button reports a long click
@@ -42,7 +44,7 @@
  *   LED to light with it. That is the wiring, not a test failure.
  *
  * HARDWARE NEEDED
- *   Groups C and D are started from the micro:bit logo, which is a V2 feature, so the
+ *   Groups C, D and F are started from the micro:bit logo, which is a V2 feature, so the
  *   full suite needs a micro:bit V2. Roversa ships with a V2. Groups A, B and E run
  *   on either version.
  *
@@ -64,6 +66,9 @@
  *            requested, and the steer trim visibly changes which way the robot pulls.
  *   Group E  PASS when every one of the seven buttons lights its own LED while held
  *            and prints its own down and up lines to the console.
+ *   Group F  PASS when the gyro run ends clearly closer to the line than the timed
+ *            run, and its console report shows a heading within 2 degrees of 0 and
+ *            a loop period near 20000 us.
  *   Any group FAILS if the micro:bit shows an error code, the servos keep running
  *   after a move finishes, or the program stops responding.
  *
@@ -349,4 +354,58 @@ roversa.onEvent(RoversaButton.LeftTurn, RoversaEvent.Up, function () { reportEve
    arrives after the down and up lines for that button. */
 roversa.onEvent(RoversaButton.Forward, RoversaEvent.Click, function () { reportEvent("Forward", "click") })
 
-serial.writeLine("Ready. Tap B for group B, hold B + logo for group C, logo alone for group D.")
+/* ----------------------------------------------------------------------------------------------
+ * Group F: gyro straight-drive       tap the logo (gyro run)
+ *                                    hold B, then tap the logo (timed run, to compare)
+ *
+ * Lay a 1.2 m strip of tape on the floor as the line, and set the robot on its start,
+ * pointing along it. Tap the logo and let go of the robot: the robot is measured still
+ * first, so do not touch it while the LEDs show "GF".
+ *   1. The robot drives 1000 mm along the line, then stops for 8 seconds while the
+ *      LEDs count down. Measure how far its centre is from the line, in mm, and to
+ *      which side.
+ *   2. It drives 1000 mm back. It should end near its start.
+ * The console prints a gyro report after each leg: loops, the mean loop period in us,
+ * the heading at the end in degrees (left positive), the largest wheel correction,
+ * the gyro offset, and the yaw sign (1 for a gyro mounted face up, as on 2.1.4; -1
+ * upside down, as on 2.1.6; "(default)" if it could not tell).
+ * Then hold B and tap the logo for the same two legs with the timed blocks, and
+ * measure the same way. As in group C, press B first and keep it down until the
+ * robot moves, or B reports a click and group B runs as well.
+ *
+ * Expected result: the gyro run ends clearly closer to the line than the timed run,
+ * and each gyro report shows a heading within 2 degrees of 0 and a period near
+ * 20000 us. If "gyro found" prints false, the gyro blocks fall back to timed driving
+ * and the two runs look the same: check the micro:bit is seated in a Roversa.
+ * ---------------------------------------------------------------------------------------------- */
+input.onLogoEvent(TouchButtonEvent.Pressed, function () {
+    const timed = input.buttonIsPressed(Button.B)
+    serial.writeLine("Group F: " + (timed ? "timed run (compare)" : "gyro run"))
+    serial.writeLine("gyro found: " + roversa.gyroFound())
+    basic.showString("GF")
+
+    if (timed) {
+        roversa.driveForwards(1000)
+    } else {
+        roversa.calibrateGyro()
+        roversa.driveForwardsGyro(1000)
+        serial.writeLine("Group F out:  " + roversa.gyroReport())
+    }
+
+    // Time to measure the distance from the line.
+    for (let s = 8; s > 0; s--) {
+        basic.showNumber(s)
+        basic.pause(1000)
+    }
+    basic.clearScreen()
+
+    if (timed) {
+        roversa.driveBackwards(1000)
+    } else {
+        roversa.driveBackwardsGyro(1000)
+        serial.writeLine("Group F back: " + roversa.gyroReport())
+    }
+    serial.writeLine("Group F: finished")
+})
+
+serial.writeLine("Ready. Tap B for group B, hold B + logo for group C, logo alone for group D, tap the logo for group F.")
