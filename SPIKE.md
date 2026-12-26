@@ -91,7 +91,7 @@ computer side, not in the C++ arm.
 |---|---|---|---|---|---|---|
 | 2.1.4 (robot A) | C++ | 0x6A @ 0x6B ✅ | 22 540 – 23 996 (`sleep(20)`) | ≈3.8 LSB | spun left (not measured; drive data lost on reset) | 42 ✅, T2 ✅. Logs labelled R1. Battery ran flat afterwards: likely low during these runs, so re-run when charged |
 | 2.1.4 (robot B) | C++ | 0x6A @ 0x6B ✅ | still 20 000 (19 961–20 264); driving 19 999 (19 973–20 027) | 15 LSB still (probably touched), 2.9 LSB before drive | T5a (reads): 18 mm left, gyro +10.9°. T5b (no reads): ~13 mm left | read 0.57 ms, 0 I2C errors with motors on. Logs also labelled R1 |
-| 2.1.4 | TS  | | | | | |
+| 2.1.4 (robot B) | TS | 0x6A @ 0x6B ✅ | still 24 000 (all 23.6–24.0 ms, `pause(20)`); driving 23 619 (115 of 127 at ~24 ms) | 2.4 LSB still, 2.6 LSB before drive | T5a (reads): ~30 mm left, gyro +10.9° (dt measured) / +9.3° (dt nominal) | read 0.59 ms, 0 I2C errors |
 | 2.1.6 | C++ | | | | | |
 | 2.1.6 | TS  | | | | | |
 
@@ -146,6 +146,51 @@ computer side, not in the C++ arm.
   correction. The still-run bias sd (15 LSB, range −170…62) is far higher
   than before the drive (2.9): the robot was probably still settling after
   pressing B. Worth adding a ~2 s wait before T3.
+
+### Notes — 2.1.4 robot B, C++ vs TS side by side, 25 Dec 2026
+
+| Measure (robot B, still unless noted) | C++ | TS |
+|---|---|---|
+| I2C read of Z (mean) | 566 us | 590 us |
+| `pause(20)` loop (T4) | 20.0 ms | 24.0 ms |
+| `pause(12)` | 12.0 ms | 16.0 ms |
+| `pause(17)` / `pause(18)` | 20.0 ms | 20.0 ms |
+| wait only (T7) | 19.42 ms | 19.42 ms |
+| `pause(12)` + wait (T7) | 19.80 ms (19.72–19.89) | 19.82 ms (19.74–19.88) |
+| Gyro bias sd / rate sd still | 2.9 LSB / 0.05 dps | 2.4 LSB / 0.04 dps |
+| Heading over the 3 s drive | +10.9° | +10.9° (measured dt) |
+
+- **Same 4 ms grid in both languages.** TS adds roughly half a
+  millisecond per iteration, which pushes `pause(20)` (and `pause(12)`)
+  over the edge to the next tick. Below the edge (`pause(17)`/`(18)`) and
+  with `pause(12)` + wait, TS matches C++ to within 0.02 ms.
+- **The gyro sees the same thing in both.** The integrated heading over
+  the drive is the same to 0.04° when the measured dt is used.
+- **Nominal dt is wrong whenever the loop slips.** In the TS drive the
+  loop ran at ~23.6 ms, and integrating with a fixed 20 ms gave +9.3°
+  instead of +10.9° (−15 %). **The firmware does exactly this**
+  (`Roversa.cpp`: `dt_ms = 20`, `uBit.sleep(dt_ms)`, `heading += rate *
+  dt_s`), so if its loop body pushes it past the edge, its heading and
+  integral term read ~17 % low. Worth checking the firmware's real
+  loop period with a diag build (separate repo).
+- Floor drift: C++ 18 mm, TS ~30 mm, both left, with the same gyro
+  heading. A difference the gyro does not see is most likely in the start
+  placement and measurement, not the language.
+
+**Provisional recommendation on 2.1.4 (pending 2.1.6):** the data gives
+native C++ no timing or sensor advantage. What each option still offers:
+
+- **B, TypeScript:** no native build (no compile service, faster
+  downloads, easier for MakeCode to review an extension that is TS
+  only), and the simulator works with no shims. It needs deadline pacing
+  (`pause` to just before the next 20 ms mark, then `control.waitMicros`)
+  and measured dt. The cost is porting the PI heading loop (a few dozen
+  lines) instead of sharing `roversa-core` with the firmware.
+- **A, native C++:** one shared controller with the firmware, as the plan
+  wanted, at the cost of the native build and shim layer.
+
+Leaning B, unless sharing the controller code with the firmware matters
+more than the simpler build.
 
 **Decision (Option A native vs Option B TypeScript), and why:**
 
