@@ -9,19 +9,12 @@
     "files": [
         "README.md",
         "roversa.ts",
-        "spike-native.cpp",
-        "spike-native.ts",
         "_locales/es/roversa-strings.json",
         "_locales/es/roversa-jsdoc-strings.json"
     ],
     "testFiles": [
-        "fase1-giroscopio-i2c.ts",
-        "radio-receiver.ts",
-        "spike-native-test.ts"
+        "test.ts"
     ],
-    "testDependencies": {
-        "radio": "*"
-    },
     "public": true,
     "targetVersions": {
         "target": "9.0.13",
