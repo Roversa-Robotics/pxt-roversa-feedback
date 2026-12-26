@@ -372,9 +372,10 @@ roversa.onEvent(RoversaButton.Forward, RoversaEvent.Click, function () { reportE
  * Lay a 1.2 m strip of tape on the floor as the line, and set the robot on its start,
  * pointing along it. Tap the logo and let go of the robot: the gyro is measured first,
  * so do not touch the robot while the LEDs show "GF".
- *   1. The robot drives 1000 mm along the line, then stops for 8 seconds while the
+ *   1. The robot drives "1000 mm" along the line, then stops for 8 seconds while the
  *      LEDs count down. Measure how far its centre is from the line, in mm, and to
- *      which side.
+ *      which side, and how far it got along the line: the distance is calibrated at
+ *      80% speed, so at another speed it shows how the servos' speed changes.
  *   2. It drives 1000 mm back. It should end near its start.
  * Then hold B, tap the logo, and measure the same way. This second run is the same
  * drive with the correction off: same speeds and the same 50 Hz loop, so the gyro
@@ -392,10 +393,12 @@ roversa.onEvent(RoversaButton.Forward, RoversaEvent.Click, function () { reportE
  *   gyro         how the gyro is mounted: "up" (2.1.4), "down" (2.1.6),
  *                "unknown" (robot tilted while it looked), "none" (no gyro: the
  *                gyro blocks drove by time and the other columns mean nothing)
- *   loops        control loops run          period_us   mean loop period
+ *   speed        drive speed, % (GROUP_F_SPEED)
+ *   period_us    mean control loop period
  *   end_deg      heading at the end         max_deg     largest heading
  *   steady_deg   mean heading over the second half of the leg
- *   steady_us    mean wheel difference asked for over the second half (+ = right)
+ *   steady_us    mean wheel difference asked for over the second half, us
+ *                (+ = steer right, in both directions)
  *   side_mm      how far the gyro thinks the robot ended from its starting line
  *   (all angles and sides: left positive)
  *
@@ -403,9 +406,14 @@ roversa.onEvent(RoversaButton.Forward, RoversaEvent.Click, function () { reportE
  * run, with end_deg within 2 degrees of 0 and period_us near 20000. A "measure" run
  * shows the robot's own drift: compare its side_mm with the tape.
  * ---------------------------------------------------------------------------------------------- */
+/* Drive speed for group F, in % (see "set speed"). The extension's default is 80;
+   the firmware's heading hold was tuned at 50. Change it here, download, and the
+   rows say which speed they ran at. */
+const GROUP_F_SPEED = 50
+
 datalogger.includeTimestamp(FlashLogTimeStampFormat.None)
 datalogger.mirrorToSerial(true)
-datalogger.setColumnTitles("run", "leg", "gyro", "loops", "period_us",
+datalogger.setColumnTitles("run", "leg", "speed", "gyro", "period_us",
     "end_deg", "max_deg", "steady_deg", "steady_us", "side_mm")
 
 /* Save the last gyro drive as one row. */
@@ -414,8 +422,8 @@ function logGyroLeg(run: string, leg: string) {
     datalogger.log(
         datalogger.createCV("run", run),
         datalogger.createCV("leg", leg),
+        datalogger.createCV("speed", roversa.speed()),
         datalogger.createCV("gyro", roversa.gyroOrientation()),
-        datalogger.createCV("loops", roversa.gyroLastDrive(0)),
         datalogger.createCV("period_us", roversa.gyroLastDrive(1)),
         datalogger.createCV("end_deg", r10(roversa.gyroLastDrive(2))),
         datalogger.createCV("max_deg", r10(roversa.gyroLastDrive(3))),
@@ -431,6 +439,7 @@ input.onLogoEvent(TouchButtonEvent.Pressed, function () {
     serial.writeLine("Group F: " + run + " run")
     basic.showString("GF")
 
+    roversa.setSpeed(GROUP_F_SPEED)
     roversa.setGyroCorrection(run == "gyro")
     roversa.calibrateGyro()
     roversa.driveForwardsGyro(1000)
@@ -446,6 +455,7 @@ input.onLogoEvent(TouchButtonEvent.Pressed, function () {
     roversa.driveBackwardsGyro(1000)
     logGyroLeg(run, "back")
     roversa.setGyroCorrection(true)
+    roversa.setSpeed(80)                  // back to the extension's default
 
     basic.showIcon(IconNames.Yes)
     serial.writeLine("Group F: finished")

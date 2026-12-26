@@ -736,7 +736,7 @@ namespace roversa {
             sideMm += dir * mmPerSecond * dt * Math.sin(heading * Math.PI / 180)
             if (input.runningTimeMicros() - start >= ms * 500) {
                 steadyHeadingSum += heading
-                steadyDifferenceSum += dir * clamp(correction * US_PER_CORRECTION, -MAX_DIFFERENCE_US, MAX_DIFFERENCE_US)
+                steadyDifferenceSum += clamp(correction * US_PER_CORRECTION, -MAX_DIFFERENCE_US, MAX_DIFFERENCE_US)
                 steadyCount++
             }
 
@@ -849,7 +849,8 @@ namespace roversa {
      *   0 loops run             1 mean loop period, us
      *   2 heading at the end    3 largest heading      4 mean heading, second half
      *     (degrees, left positive)
-     *   5 mean wheel difference asked for in the second half, us (+ = steer right)
+     *   5 mean wheel difference asked for in the second half, us (+ = steer right,
+     *     both directions)
      *   6 largest wheel difference applied, us
      *   7 estimated distance from the starting line at the end, mm (left positive)
      */
