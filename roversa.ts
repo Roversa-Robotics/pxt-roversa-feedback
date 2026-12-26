@@ -535,6 +535,10 @@ namespace roversa {
     const SERVO_KNEE_US = 300         // past this the servos barely get faster
     const SERVO_FLOOR_US = 80         // below this some servos stop (robot B's curve)
     const GYRO_MAX_BASE_US = 200      // gyro drive base speed, mid-way up the useful range
+    // Slowest gyro drive base speed. At 100 us robot B shook in most runs, even
+    // with the slower wheel kept above SERVO_FLOOR_US: near the servos' dead band
+    // their speed jumps with the pulse, so the loop overreacts. 150 us was steady.
+    const GYRO_MIN_BASE_US = 150
     // Speed against pulse width from stop, % of top speed: mean of both wheels in both
     // directions on one 2.1.4 robot (Dec 2026). Used only to stretch the gyro drives.
     const SERVO_CURVE_US = [0, 75, 100, 150, 200, 250, 300, 350, 400, 800]
@@ -769,13 +773,16 @@ namespace roversa {
             left = 100 + 2 * trim;
         }
         // Same pulse widths as setMotors (1000 us is full speed at 100%), brought
-        // down into the servos' useful range, keeping the trim's ratio. The drive
-        // then runs longer by how much slower that is, to cover the same distance.
+        // into the servos' useful range (GYRO_MIN_BASE_US to GYRO_MAX_BASE_US),
+        // keeping the trim's ratio. The drive then runs longer (or shorter) by how
+        // much slower (or faster) that is, to cover the same distance.
         const topUs = speedPercent * 10
-        const scale = topUs > GYRO_MAX_BASE_US ? GYRO_MAX_BASE_US / topUs : 1
+        let scale = 1
+        if (topUs > GYRO_MAX_BASE_US) scale = GYRO_MAX_BASE_US / topUs
+        else if (topUs > 0 && topUs < GYRO_MIN_BASE_US) scale = GYRO_MIN_BASE_US / topUs
         const leftUs = left * speedPercent / 10 * scale
         const rightUs = right * speedPercent / 10 * scale
-        const slowdown = scale < 1 ? servoSpeedPercent(topUs) / Math.max(1, servoSpeedPercent(topUs * scale)) : 1
+        const slowdown = scale != 1 ? servoSpeedPercent(topUs) / Math.max(1, servoSpeedPercent(topUs * scale)) : 1
         ms = ms * slowdown
 
         let heading = 0       // degrees turned since the start, left positive
