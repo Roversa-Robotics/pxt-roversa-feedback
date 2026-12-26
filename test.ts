@@ -26,7 +26,7 @@
  *   C   hold button B down, then touch and hold the micro:bit logo
  *   D   touch and hold the logo on its own, without button B
  *   E   nothing, it is always live: just press the Roversa buttons
- *   F   tap the logo (gyro run); hold button B, then tap the logo (timed run, to compare)
+ *   F   tap the logo (gyro correcting); hold button B, then tap the logo (gyro measuring only)
  *
  *   For group C, press and hold button B FIRST, then touch the logo, and keep B held
  *   until the robot moves. The order matters. A micro:bit button reports a long click
@@ -66,9 +66,9 @@
  *            requested, and the steer trim visibly changes which way the robot pulls.
  *   Group E  PASS when every one of the seven buttons lights its own LED while held
  *            and prints its own down and up lines to the console.
- *   Group F  PASS when the gyro run ends clearly closer to the line than the timed
- *            run, and its console report shows a heading within 2 degrees of 0 and
- *            a loop period near 20000 us.
+ *   Group F  PASS when the gyro run ends clearly closer to the line than the
+ *            measuring-only run, and its rows in MY_DATA.HTM show a heading within
+ *            2 degrees of 0 and a loop period near 20000 us.
  *   Any group FAILS if the micro:bit shows an error code, the servos keep running
  *   after a move finishes, or the program stops responding.
  *
@@ -80,6 +80,11 @@
 
 let checksRun = 0
 let checksFailed = 0
+
+/* True while group B, C, D or F runs. Group E's LED mirror pauses meanwhile:
+   it clears its LEDs many times a second, which garbled the group names and
+   the group F countdown on the display. */
+let groupRunning = false
 
 /* Compare a value the extension reports against the value it should hold. */
 function check(name: string, actual: number, expected: number) {
@@ -189,6 +194,7 @@ basic.clearScreen()
  * Each move must finish stopped: the wheels should be still and silent between moves.
  * ---------------------------------------------------------------------------------------------- */
 input.onButtonPressed(Button.B, function () {
+    groupRunning = true
     serial.writeLine("Group B: basic movement")
     basic.showString("GB")
 
@@ -199,6 +205,7 @@ input.onButtonPressed(Button.B, function () {
 
     basic.clearScreen()
     serial.writeLine("Group B: finished")
+    groupRunning = false
 })
 
 /* ----------------------------------------------------------------------------------------------
@@ -232,6 +239,7 @@ input.onButtonPressed(Button.B, function () {
  * The trim is reset to 0 at the end of the group.
  * ---------------------------------------------------------------------------------------------- */
 input.onLogoEvent(TouchButtonEvent.LongPressed, function () {
+    groupRunning = true
     if (input.buttonIsPressed(Button.B)) {
         serial.writeLine("Group C: advanced movement")
         basic.showString("GC")
@@ -264,6 +272,7 @@ input.onLogoEvent(TouchButtonEvent.LongPressed, function () {
         basic.clearScreen()
         serial.writeLine("Group D: finished")
     }
+    groupRunning = false
 })
 
 /* ----------------------------------------------------------------------------------------------
@@ -313,6 +322,8 @@ function reportEvent(name: string, event: string) {
 
 /* E1: poll every button and mirror it to its own LED. */
 basic.forever(function () {
+    if (groupRunning) return   // leave the display to the group that is running
+
     // Top row: the two menu-style buttons.
     plotWhile(roversa.isPressed(RoversaButton.Menu), 0, 0)    // Menu
     plotWhile(roversa.isPressed(RoversaButton.Play), 4, 0)    // Play, shares its pin with button A
@@ -355,42 +366,75 @@ roversa.onEvent(RoversaButton.LeftTurn, RoversaEvent.Up, function () { reportEve
 roversa.onEvent(RoversaButton.Forward, RoversaEvent.Click, function () { reportEvent("Forward", "click") })
 
 /* ----------------------------------------------------------------------------------------------
- * Group F: gyro straight-drive       tap the logo (gyro run)
- *                                    hold B, then tap the logo (timed run, to compare)
+ * Group F: gyro straight-drive       tap the logo (gyro correcting)
+ *                                    hold B, then tap the logo (gyro measuring only)
  *
  * Lay a 1.2 m strip of tape on the floor as the line, and set the robot on its start,
- * pointing along it. Tap the logo and let go of the robot: the robot is measured still
- * first, so do not touch it while the LEDs show "GF".
+ * pointing along it. Tap the logo and let go of the robot: the gyro is measured first,
+ * so do not touch the robot while the LEDs show "GF".
  *   1. The robot drives 1000 mm along the line, then stops for 8 seconds while the
  *      LEDs count down. Measure how far its centre is from the line, in mm, and to
  *      which side.
  *   2. It drives 1000 mm back. It should end near its start.
- * The console prints a gyro report after each leg: loops, the mean loop period in us,
- * the heading at the end in degrees (left positive), the largest wheel correction,
- * the gyro offset, and the yaw sign (1 for a gyro mounted face up, as on 2.1.4; -1
- * upside down, as on 2.1.6; "(default)" if it could not tell).
- * Then hold B and tap the logo for the same two legs with the timed blocks, and
- * measure the same way. As in group C, press B first and keep it down until the
- * robot moves, or B reports a click and group B runs as well.
+ * Then hold B, tap the logo, and measure the same way. This second run is the same
+ * drive with the correction off: same speeds and the same 50 Hz loop, so the gyro
+ * measures how the robot drifts on its own. As in group C, press B first and keep it
+ * down until the robot moves, or B reports a click and group B runs as well.
  *
- * Expected result: the gyro run ends clearly closer to the line than the timed run,
- * and each gyro report shows a heading within 2 degrees of 0 and a period near
- * 20000 us. If "gyro found" prints false, the gyro blocks fall back to timed driving
- * and the two runs look the same: check the micro:bit is seated in a Roversa.
+ * The robot cannot stay on the USB cable while it drives, so each leg is saved as a
+ * row in the micro:bit's flash with the datalogger (micro:bit V2). Afterwards plug the
+ * micro:bit in, open the MICROBIT drive and open MY_DATA.HTM in a browser: it shows
+ * the rows as a table and can download them as a CSV file. Rows add up across runs
+ * and resets, and are only wiped by flashing a new program.
+ * Columns:
+ *   run          "gyro" (correcting) or "measure" (correction off)
+ *   leg          "out" or "back"
+ *   gyro         how the gyro is mounted: "up" (2.1.4), "down" (2.1.6),
+ *                "unknown" (robot tilted while it looked), "none" (no gyro: the
+ *                gyro blocks drove by time and the other columns mean nothing)
+ *   loops        control loops run          period_us   mean loop period
+ *   end_deg      heading at the end         max_deg     largest heading
+ *   steady_deg   mean heading over the second half of the leg
+ *   steady_us    mean wheel difference asked for over the second half (+ = right)
+ *   side_mm      how far the gyro thinks the robot ended from its starting line
+ *   (all angles and sides: left positive)
+ *
+ * Expected result: the "gyro" run ends clearly closer to the line than the "measure"
+ * run, with end_deg within 2 degrees of 0 and period_us near 20000. A "measure" run
+ * shows the robot's own drift: compare its side_mm with the tape.
  * ---------------------------------------------------------------------------------------------- */
+datalogger.includeTimestamp(FlashLogTimeStampFormat.None)
+datalogger.mirrorToSerial(true)
+datalogger.setColumnTitles("run", "leg", "gyro", "loops", "period_us",
+    "end_deg", "max_deg", "steady_deg", "steady_us", "side_mm")
+
+/* Save the last gyro drive as one row. */
+function logGyroLeg(run: string, leg: string) {
+    const r10 = (x: number) => Math.round(x * 10) / 10
+    datalogger.log(
+        datalogger.createCV("run", run),
+        datalogger.createCV("leg", leg),
+        datalogger.createCV("gyro", roversa.gyroOrientation()),
+        datalogger.createCV("loops", roversa.gyroLastDrive(0)),
+        datalogger.createCV("period_us", roversa.gyroLastDrive(1)),
+        datalogger.createCV("end_deg", r10(roversa.gyroLastDrive(2))),
+        datalogger.createCV("max_deg", r10(roversa.gyroLastDrive(3))),
+        datalogger.createCV("steady_deg", r10(roversa.gyroLastDrive(4))),
+        datalogger.createCV("steady_us", Math.round(roversa.gyroLastDrive(5))),
+        datalogger.createCV("side_mm", Math.round(roversa.gyroLastDrive(7)))
+    )
+}
+
 input.onLogoEvent(TouchButtonEvent.Pressed, function () {
-    const timed = input.buttonIsPressed(Button.B)
-    serial.writeLine("Group F: " + (timed ? "timed run (compare)" : "gyro run"))
-    serial.writeLine("gyro found: " + roversa.gyroFound())
+    groupRunning = true
+    const run = input.buttonIsPressed(Button.B) ? "measure" : "gyro"
+    serial.writeLine("Group F: " + run + " run")
     basic.showString("GF")
 
-    if (timed) {
-        roversa.driveForwards(1000)
-    } else {
-        roversa.calibrateGyro()
-        roversa.driveForwardsGyro(1000)
-        serial.writeLine("Group F out:  " + roversa.gyroReport())
-    }
+    roversa.setGyroCorrection(run == "gyro")
+    roversa.calibrateGyro()
+    roversa.driveForwardsGyro(1000)
+    logGyroLeg(run, "out")
 
     // Time to measure the distance from the line.
     for (let s = 8; s > 0; s--) {
@@ -399,13 +443,13 @@ input.onLogoEvent(TouchButtonEvent.Pressed, function () {
     }
     basic.clearScreen()
 
-    if (timed) {
-        roversa.driveBackwards(1000)
-    } else {
-        roversa.driveBackwardsGyro(1000)
-        serial.writeLine("Group F back: " + roversa.gyroReport())
-    }
+    roversa.driveBackwardsGyro(1000)
+    logGyroLeg(run, "back")
+    roversa.setGyroCorrection(true)
+
+    basic.showIcon(IconNames.Yes)
     serial.writeLine("Group F: finished")
+    groupRunning = false
 })
 
 serial.writeLine("Ready. Tap B for group B, hold B + logo for group C, logo alone for group D, tap the logo for group F.")

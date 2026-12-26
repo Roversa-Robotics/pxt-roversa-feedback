@@ -523,11 +523,19 @@ namespace roversa {
     let yawSign = 1                   // -1 when the gyro is mounted upside down (2.1.6)
     let yawSignDetected = false
 
-    // Numbers from the last gyro drive, for gyroReport().
+    // Off only for testing: the gyro drive then measures without correcting,
+    // to compare against the same drive with correction (test.ts group F).
+    let gyroCorrectionOn = true
+
+    // Numbers from the last gyro drive, for gyroReport() and gyroLastDrive().
     let lastLoops = 0
     let lastPeriodUs = 0
     let lastHeading = 0
+    let lastMaxHeading = 0
+    let lastSteadyHeading = 0
+    let lastSteadyDifference = 0
     let lastMaxDifference = 0
+    let lastSideMm = 0
 
     function gyroWrite(reg: number, value: number): boolean {
         const b = pins.createBuffer(2)
@@ -698,6 +706,15 @@ namespace roversa {
         let integral = 0
         let maxDifference = 0
         let loops = 0
+        // For the report: largest heading, and means over the second half of
+        // the drive (steady state). sideMm estimates how far the robot ended
+        // up from its starting line, left positive, from the calibrated speed.
+        let maxHeading = 0
+        let steadyHeadingSum = 0
+        let steadyDifferenceSum = 0
+        let steadyCount = 0
+        let sideMm = 0
+        const mmPerSecond = stepSize * 1000 / msPerStep
         const start = input.runningTimeMicros()
         let last = start
         let deadline = start
@@ -708,10 +725,20 @@ namespace roversa {
             last = now
             heading += rate * dt
             integral = clamp(integral + heading * dt, -MAX_INTEGRAL, MAX_INTEGRAL)
-            const correction = KP_RATE * rate + KP_HEADING * heading + KI_HEADING * integral
+            let correction = KP_RATE * rate + KP_HEADING * heading + KI_HEADING * integral
+            if (!gyroCorrectionOn) correction = 0
             const applied = setWheelsWithCorrection(dir, leftUs, rightUs, correction * US_PER_CORRECTION)
             if (applied > maxDifference) maxDifference = applied
             loops++
+
+            if (Math.abs(heading) > Math.abs(maxHeading)) maxHeading = heading
+            // Driving backwards, a left turn of the chassis moves it to the right.
+            sideMm += dir * mmPerSecond * dt * Math.sin(heading * Math.PI / 180)
+            if (input.runningTimeMicros() - start >= ms * 500) {
+                steadyHeadingSum += heading
+                steadyDifferenceSum += dir * clamp(correction * US_PER_CORRECTION, -MAX_DIFFERENCE_US, MAX_DIFFERENCE_US)
+                steadyCount++
+            }
 
             deadline += GYRO_LOOP_US
             if (deadline < input.runningTimeMicros()) {
@@ -722,7 +749,11 @@ namespace roversa {
         lastLoops = loops
         lastPeriodUs = loops > 1 ? Math.idiv(last - start, loops - 1) : 0
         lastHeading = heading
+        lastMaxHeading = maxHeading
+        lastSteadyHeading = steadyCount > 0 ? steadyHeadingSum / steadyCount : 0
+        lastSteadyDifference = steadyCount > 0 ? steadyDifferenceSum / steadyCount : 0
         lastMaxDifference = maxDifference
+        lastSideMm = sideMm
         stop();
     }
 
@@ -811,5 +842,38 @@ namespace roversa {
             + " max_diff_us=" + Math.round(lastMaxDifference)
             + " bias_lsb=" + Math.round(gyroBias * 10) / 10
             + " yaw_sign=" + yawSign + (yawSignDetected ? "" : "(default)")
+    }
+
+    /**
+     * One number from the last gyro drive, for testing (test.ts group F). Not a block.
+     *   0 loops run             1 mean loop period, us
+     *   2 heading at the end    3 largest heading      4 mean heading, second half
+     *     (degrees, left positive)
+     *   5 mean wheel difference asked for in the second half, us (+ = steer right)
+     *   6 largest wheel difference applied, us
+     *   7 estimated distance from the starting line at the end, mm (left positive)
+     */
+    export function gyroLastDrive(what: number): number {
+        const values = [lastLoops, lastPeriodUs, lastHeading, lastMaxHeading, lastSteadyHeading,
+            lastSteadyDifference, lastMaxDifference, lastSideMm]
+        return what >= 0 && what < values.length ? values[what] : 0
+    }
+
+    /**
+     * How the gyro is mounted, for testing: "up" (2.1.4), "down" (2.1.6), "unknown"
+     * (found but the robot was tilted when it looked), or "none". Not a block.
+     */
+    export function gyroOrientation(): string {
+        if (gyroState != 1) return "none"
+        if (!yawSignDetected) return "unknown"
+        return yawSign > 0 ? "up" : "down"
+    }
+
+    /**
+     * For testing only: turn the gyro correction off to measure the same drive
+     * without it. Not a block. Leave it on in real programs.
+     */
+    export function setGyroCorrection(on: boolean): void {
+        gyroCorrectionOn = on
     }
 }
