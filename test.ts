@@ -391,7 +391,6 @@ roversa.onEvent(RoversaButton.Forward, RoversaEvent.Click, function () { reportE
  * Columns:
  *   run          "gyro" (correcting) or "measure" (correction off)
  *   leg          "out" or "back"
- *   speed        drive speed, % (GROUP_F_SPEED)
  *   base_us      pulse offset the gyro drive actually used (at most 200 us);
  *                0 means no gyro was found: the gyro blocks drove by time and the
  *                other columns mean nothing
@@ -434,7 +433,7 @@ datalogger.mirrorToSerial(true)
 if (GROUP_F_TEST == 2) {
     datalogger.setColumnTitles("wheel", "dir", "offset_us", "rate_dps", "sd_dps", "gyro")
 } else {
-    datalogger.setColumnTitles("run", "leg", "speed", "base_us", "period_us",
+    datalogger.setColumnTitles("run", "leg", "base_us", "period_us",
         "end_deg", "max_deg", "steady_deg", "steady_us", "start_us", "side_mm")
 }
 
@@ -487,7 +486,6 @@ function logGyroLeg(run: string, leg: string) {
     datalogger.log(
         datalogger.createCV("run", run),
         datalogger.createCV("leg", leg),
-        datalogger.createCV("speed", roversa.speed()),
         datalogger.createCV("base_us", Math.round(roversa.gyroLastDrive(8))),
         datalogger.createCV("period_us", roversa.gyroLastDrive(1)),
         datalogger.createCV("end_deg", r10(roversa.gyroLastDrive(2))),
