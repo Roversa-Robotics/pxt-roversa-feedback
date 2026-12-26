@@ -68,7 +68,7 @@
  *            and prints its own down and up lines to the console.
  *   Group F  PASS when the gyro run ends clearly closer to the line than the
  *            measuring-only run, and its rows in MY_DATA.HTM show a heading within
- *            2 degrees of 0 and a loop period near 20000 us.
+ *            2 degrees of 0 and a rate_sd close to the measuring run's (no shaking).
  *   Any group FAILS if the micro:bit shows an error code, the servos keep running
  *   after a move finishes, or the program stops responding.
  *
@@ -394,7 +394,8 @@ roversa.onEvent(RoversaButton.Forward, RoversaEvent.Click, function () { reportE
  *   base_us      pulse offset the gyro drive actually used (at most 200 us);
  *                0 means no gyro was found: the gyro blocks drove by time and the
  *                other columns mean nothing
- *   period_us    mean control loop period
+ *   rate_sd      spread of the yaw rate over the second half, dps: how much the
+ *                robot wobbles (compare "gyro" against "measure")
  *   end_deg      heading at the end         max_deg     largest heading
  *   steady_deg   mean heading over the second half of the leg
  *   steady_us    mean wheel difference asked for over the second half, us
@@ -405,7 +406,7 @@ roversa.onEvent(RoversaButton.Forward, RoversaEvent.Click, function () { reportE
  *   (all angles and sides: left positive)
  *
  * Expected result: the "gyro" run ends clearly closer to the line than the "measure"
- * run, with end_deg within 2 degrees of 0 and period_us near 20000. A "measure" run
+ * run, with end_deg within 2 degrees of 0 and rate_sd close to the "measure" run's. A "measure" run
  * shows the robot's own drift: compare its side_mm with the tape.
  * ---------------------------------------------------------------------------------------------- */
 /* What group F runs. Change it here and download:
@@ -427,13 +428,20 @@ const GROUP_F_SPEED = 80
    step" is tuned: robot B covered about 1.6 times this (300 -> about 480 mm).
    Keep it short enough for your floor or table. */
 const GROUP_F_MM = 300
+/* Gyro drive gains for group F test 1, in firmware units: on the yaw rate
+   (damping), on the heading, and on its integral. The firmware's are 1.0, 3.0,
+   0.3. If the robot shakes, lower the first; if it settles beside the line,
+   raise the last. */
+const GROUP_F_KP_RATE = 0.4
+const GROUP_F_KP_HEADING = 3.0
+const GROUP_F_KI = 1.0
 
 datalogger.includeTimestamp(FlashLogTimeStampFormat.None)
 datalogger.mirrorToSerial(true)
 if (GROUP_F_TEST == 2) {
     datalogger.setColumnTitles("wheel", "dir", "offset_us", "rate_dps", "sd_dps", "gyro")
 } else {
-    datalogger.setColumnTitles("run", "leg", "base_us", "period_us",
+    datalogger.setColumnTitles("run", "leg", "base_us", "rate_sd",
         "end_deg", "max_deg", "steady_deg", "steady_us", "start_us", "side_mm")
 }
 
@@ -487,7 +495,7 @@ function logGyroLeg(run: string, leg: string) {
         datalogger.createCV("run", run),
         datalogger.createCV("leg", leg),
         datalogger.createCV("base_us", Math.round(roversa.gyroLastDrive(8))),
-        datalogger.createCV("period_us", roversa.gyroLastDrive(1)),
+        datalogger.createCV("rate_sd", Math.round(roversa.gyroLastDrive(10) * 10) / 10),
         datalogger.createCV("end_deg", r10(roversa.gyroLastDrive(2))),
         datalogger.createCV("max_deg", r10(roversa.gyroLastDrive(3))),
         datalogger.createCV("steady_deg", r10(roversa.gyroLastDrive(4))),
@@ -514,6 +522,7 @@ input.onLogoEvent(TouchButtonEvent.Pressed, function () {
 
     roversa.setSpeed(GROUP_F_SPEED)
     roversa.setGyroCorrection(run == "gyro")
+    roversa.setGyroGains(GROUP_F_KP_RATE, GROUP_F_KP_HEADING, GROUP_F_KI)
     roversa.calibrateGyro()
     roversa.driveForwardsGyro(GROUP_F_MM)
     logGyroLeg(run, "out")
