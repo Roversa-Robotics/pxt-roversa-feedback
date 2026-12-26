@@ -369,14 +369,15 @@ roversa.onEvent(RoversaButton.Forward, RoversaEvent.Click, function () { reportE
  * Group F: gyro straight-drive       tap the logo (gyro correcting)
  *                                    hold B, then tap the logo (gyro measuring only)
  *
- * Lay a 1.2 m strip of tape on the floor as the line, and set the robot on its start,
+ * Lay a strip of tape on the floor or a table as the line (GROUP_F_MM sets the length
+ * of each leg; on a table, stay close and be ready to catch the robot), and set the robot on its start,
  * pointing along it. Tap the logo and let go of the robot: the gyro is measured first,
  * so do not touch the robot while the LEDs show "GF".
- *   1. The robot drives "1000 mm" along the line, then stops for 8 seconds while the
+ *   1. The robot drives GROUP_F_MM along the line, then stops for 8 seconds while the
  *      LEDs count down. Measure how far its centre is from the line, in mm, and to
  *      which side, and how far it got along the line: the distance is calibrated at
  *      80% speed, so at another speed it shows how the servos' speed changes.
- *   2. It drives 1000 mm back. It should end near its start.
+ *   2. It drives the same distance back. It should end near its start.
  * Then hold B, tap the logo, and measure the same way. This second run is the same
  * drive with the correction off: same speeds and the same 50 Hz loop, so the gyro
  * measures how the robot drifts on its own. As in group C, press B first and keep it
@@ -419,6 +420,12 @@ const GROUP_F_TEST: number = 1
    the firmware's heading hold was tuned at 50. Change it here, download, and the
    rows say which speed they ran at. */
 const GROUP_F_SPEED = 80
+
+/* Distance for each leg of group F test 1, as asked of the gyro blocks, in mm.
+   Robots often drive further than asked until "calibrate ms needed to move one
+   step" is tuned: robot B covered about 1.6 times this (300 -> about 480 mm).
+   Keep it short enough for your floor or table. */
+const GROUP_F_MM = 300
 
 datalogger.includeTimestamp(FlashLogTimeStampFormat.None)
 datalogger.mirrorToSerial(true)
@@ -507,7 +514,7 @@ input.onLogoEvent(TouchButtonEvent.Pressed, function () {
     roversa.setSpeed(GROUP_F_SPEED)
     roversa.setGyroCorrection(run == "gyro")
     roversa.calibrateGyro()
-    roversa.driveForwardsGyro(1000)
+    roversa.driveForwardsGyro(GROUP_F_MM)
     logGyroLeg(run, "out")
 
     // Time to measure the distance from the line.
@@ -517,7 +524,7 @@ input.onLogoEvent(TouchButtonEvent.Pressed, function () {
     }
     basic.clearScreen()
 
-    roversa.driveBackwardsGyro(1000)
+    roversa.driveBackwardsGyro(GROUP_F_MM)
     logGyroLeg(run, "back")
     roversa.setGyroCorrection(true)
     roversa.setSpeed(80)                  // back to the extension's default
