@@ -89,7 +89,8 @@ computer side, not in the C++ arm.
 
 | Board | Arm | T1 whoami | T4 period mean/jitter (us) | T3 bias sd | Drive deviation (mm) | Notes |
 |---|---|---|---|---|---|---|
-| 2.1.4 | C++ | 0x6A @ 0x6B ✅ | still: 22 540 – 23 996 (`sleep(20)`); driving: 19 999, 19 973–20 027 | ≈3.8 LSB still, 2.9 LSB before drive | T5a gyro: +10.9° (left) in 3 s; floor mm pending | 42 ✅, T2 ✅, read 0.57 ms, 0 I2C errors with motors on. See notes |
+| 2.1.4 (robot A) | C++ | 0x6A @ 0x6B ✅ | 22 540 – 23 996 (`sleep(20)`) | ≈3.8 LSB | spun left (not measured; drive data lost on reset) | 42 ✅, T2 ✅. Logs labelled R1 |
+| 2.1.4 (robot B) | C++ | 0x6A @ 0x6B ✅ | still 20 000 (19 961–20 264); driving 19 999 (19 973–20 027) | 15 LSB still (probably touched), 2.9 LSB before drive | T5a: 18 mm left; gyro +10.9°. T5b pending | read 0.57 ms, 0 I2C errors with motors on. Logs also labelled R1 |
 | 2.1.4 | TS  | | | | | |
 | 2.1.6 | C++ | | | | | |
 | 2.1.6 | TS  | | | | | |
@@ -113,18 +114,31 @@ computer side, not in the C++ arm.
   `serial.writeLine` anyway.
 - Drive suite result lost on reconnect (reset) → radio added.
 
-### Notes — 2.1.4, C++ arm, drive (T5a, via radio), 25 Dec 2026
+### Notes — 2.1.4 robot B, C++ arm, 25 Dec 2026
 
-- 151 reads in 3 s, period 19 999 us (19 973–20 027), all ≤ 21 ms. With
-  the motors on, `sleep(20)` held 20 ms instead of the ~24 ms seen with
-  the robot still. Not explained yet; one guess is that the servo PWM
-  (also 20 ms) wakes the scheduler. Check in the TS arm.
+- **`sleep(20)` sits right on the edge of the 4 ms sleep grid.** On
+  robot B it gave 20.0 ms both still (T4, 499 of 500 ≤ 21 ms) and
+  driving. On robot A the same code gave ~24 ms (and a 20/24 mix on its
+  second run). So it is not the motors: 20 ms of sleep + 0.57 ms of read
+  lands on a tick boundary, and which tick wins changes from run to run.
+  `sleep(18)` gave ~20 ms on both robots (with a rare 18.2 ms period).
+  **Pacing must not rely on `sleep(20)`:** use a deadline (sleep to just
+  before the next 20 ms mark, then a short precise wait). `sleep(12)` +
+  wait gave 19.80 ms (19.72–19.89) on both robots. `target_wait_us` alone
+  runs ~3 % short on both robots (19.42 ms for 20).
 - I2C read 566 us mean, 581 max, 0 errors with the servos running.
 - Bias 55.6 LSB (≈0.97 dps), sd 2.9 LSB, not moved.
 - Rate during the drive: mean +3.6 dps, sd 2.7 dps, range −14.1…+10.5 dps
   (vibration). Integrated heading +10.9° over 3 s (measured dt and nominal
-  dt agree). If + is counter-clockwise on 2.1.4, the robot curved ~11°
-  left: open-loop drift, the thing heading-hold should remove.
+  dt agree). **On the floor it curved left, ~18 mm off the line**, so
+  + = counter-clockwise = left on 2.1.4. The two agree: a steady curve of
+  0.19 rad over ~190 mm (3 s at 50 %, scaled from 150 mm in 1.5 s at
+  80 %) ends ≈ 190 × 0.19 / 2 ≈ 18 mm off. The gyro heading is good
+  enough to steer on.
+- Still: rate sd 0.05 dps, heading drift 0.2° in 10 s after bias
+  correction. The still-run bias sd (15 LSB, range −170…62) is far higher
+  than before the drive (2.9): the robot was probably still settling after
+  pressing B. Worth adding a ~2 s wait before T3.
 
 **Decision (Option A native vs Option B TypeScript), and why:**
 
