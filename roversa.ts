@@ -533,6 +533,7 @@ namespace roversa {
     const US_PER_CORRECTION = 16
     const MAX_DIFFERENCE_US = 720     // firmware ceiling: 45% each way
     const SERVO_KNEE_US = 300         // past this the servos barely get faster
+    const SERVO_FLOOR_US = 80         // below this some servos stop (robot B's curve)
     const GYRO_MAX_BASE_US = 200      // gyro drive base speed, mid-way up the useful range
     // Speed against pulse width from stop, % of top speed: mean of both wheels in both
     // directions on one 2.1.4 robot (Dec 2026). Used only to stretch the gyro drives.
@@ -696,6 +697,24 @@ namespace roversa {
         gyroCalibrated = true
     }
 
+    /* Split a wheel difference of m us (m >= 0) between speeding up the faster
+       wheel (offset fast) and slowing the slower one (offset slow): half each when
+       both have room, keeping the faster one at or below SERVO_KNEE_US (past it
+       the servos barely get faster) and the slower one at or above SERVO_FLOOR_US
+       (below it some servos stop, then start with a jump: at 100 us robot B shook
+       as the loop kept dropping a wheel in and out of that band). Only what still
+       does not fit takes the slower wheel below the floor, never into reverse.
+       Returns [new fast, new slow]. */
+    function splitDifference(m: number, fast: number, slow: number): number[] {
+        const upRoom = Math.max(0, SERVO_KNEE_US - fast)
+        const downRoom = Math.max(0, slow - SERVO_FLOOR_US)
+        let up = Math.min(m / 2, upRoom)
+        let down = Math.min(m - up, downRoom)
+        up = Math.min(m - down, upRoom)
+        down = m - up
+        return [fast + up, Math.max(0, slow - down)]
+    }
+
     /* Drive with the given wheel speeds, as pulse offsets in microseconds from
        stop, plus a correction: positive turns the robot right. dir is 1 forwards,
        -1 backwards. Neither wheel is ever pushed into reverse. */
@@ -704,13 +723,13 @@ namespace roversa {
         // forwards, and the opposite going backwards.
         let m = clamp(dir * correctionUs, -MAX_DIFFERENCE_US, MAX_DIFFERENCE_US)
         if (m > 0) {
-            const up = Math.min(m / 2, Math.max(0, SERVO_KNEE_US - leftUs))
-            leftUs += up
-            rightUs = Math.max(0, rightUs - (m - up))
+            const wheels = splitDifference(m, leftUs, rightUs)
+            leftUs = wheels[0]
+            rightUs = wheels[1]
         } else if (m < 0) {
-            const up = Math.min(-m / 2, Math.max(0, SERVO_KNEE_US - rightUs))
-            rightUs += up
-            leftUs = Math.max(0, leftUs - (-m - up))
+            const wheels = splitDifference(-m, rightUs, leftUs)
+            rightUs = wheels[0]
+            leftUs = wheels[1]
         }
         // The motors are mirrored: forward is above 1500 us on P1, below on P2.
         pins.servoSetPulse(AnalogPin.P1, 1500 + dir * leftUs)
