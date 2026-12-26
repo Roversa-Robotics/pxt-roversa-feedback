@@ -390,10 +390,10 @@ roversa.onEvent(RoversaButton.Forward, RoversaEvent.Click, function () { reportE
  * Columns:
  *   run          "gyro" (correcting) or "measure" (correction off)
  *   leg          "out" or "back"
- *   gyro         how the gyro is mounted: "up" (2.1.4), "down" (2.1.6),
- *                "unknown" (robot tilted while it looked), "none" (no gyro: the
- *                gyro blocks drove by time and the other columns mean nothing)
  *   speed        drive speed, % (GROUP_F_SPEED)
+ *   base_us      pulse offset the gyro drive actually used (at most 200 us);
+ *                0 means no gyro was found: the gyro blocks drove by time and the
+ *                other columns mean nothing
  *   period_us    mean control loop period
  *   end_deg      heading at the end         max_deg     largest heading
  *   steady_deg   mean heading over the second half of the leg
@@ -413,19 +413,19 @@ roversa.onEvent(RoversaButton.Forward, RoversaEvent.Click, function () { reportE
         turn rate grows with the wheel's speed, so it shows where each servo stops
         getting faster. Needs a clear circle of about 40 cm around the robot.
         Tap the logo; takes about 2 minutes. */
-const GROUP_F_TEST = 2
+const GROUP_F_TEST: number = 1
 
 /* Drive speed for group F test 1, in % (see "set speed"). The extension's default is 80;
    the firmware's heading hold was tuned at 50. Change it here, download, and the
    rows say which speed they ran at. */
-const GROUP_F_SPEED = 50
+const GROUP_F_SPEED = 80
 
 datalogger.includeTimestamp(FlashLogTimeStampFormat.None)
 datalogger.mirrorToSerial(true)
 if (GROUP_F_TEST == 2) {
     datalogger.setColumnTitles("wheel", "dir", "offset_us", "rate_dps", "sd_dps", "gyro")
 } else {
-    datalogger.setColumnTitles("run", "leg", "speed", "gyro", "period_us",
+    datalogger.setColumnTitles("run", "leg", "speed", "base_us", "period_us",
         "end_deg", "max_deg", "steady_deg", "steady_us", "side_mm")
 }
 
@@ -479,7 +479,7 @@ function logGyroLeg(run: string, leg: string) {
         datalogger.createCV("run", run),
         datalogger.createCV("leg", leg),
         datalogger.createCV("speed", roversa.speed()),
-        datalogger.createCV("gyro", roversa.gyroOrientation()),
+        datalogger.createCV("base_us", Math.round(roversa.gyroLastDrive(8))),
         datalogger.createCV("period_us", roversa.gyroLastDrive(1)),
         datalogger.createCV("end_deg", r10(roversa.gyroLastDrive(2))),
         datalogger.createCV("max_deg", r10(roversa.gyroLastDrive(3))),

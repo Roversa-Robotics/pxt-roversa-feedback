@@ -485,9 +485,13 @@ namespace roversa {
      *   - The loop is paced against a deadline and integrates the MEASURED time
      *     step: basic.pause(20) lands on a 4 ms scheduler grid and gave 24 ms loops.
      *   - Heading is held per block: each drive keeps the heading it started with.
-     *   - The correction is split between the wheels: it speeds up the slow wheel
-     *     only as far as the servo allows, and slows the fast one for the rest, so
-     *     the default 80% speed (already near the servo's top) still corrects.
+     *   - The servos stop getting faster at about 300 us from stop (measured with
+     *     the gyro on a 2.1.4 robot, test.ts group F test 2), so the default 80%
+     *     (800 us) and even 50% are flat out, where a correction changes nothing.
+     *     The gyro blocks drive at most 200 us from stop, mid-way up the useful
+     *     range, and stretch the drive time by the measured curve to cover the
+     *     same distance. The correction speeds up the slow wheel up to 300 us and
+     *     slows the fast one for the rest.
      *   - No learned bias, bump detection or gyro turns yet.
      * Without a gyro (micro:bit not in a Roversa, a board without one, or the
      * simulator) the gyro blocks drive exactly like their timed counterparts.
@@ -513,7 +517,12 @@ namespace roversa {
     // One firmware unit on both wheels is 8 us each way: 16 us of difference.
     const US_PER_CORRECTION = 16
     const MAX_DIFFERENCE_US = 720     // firmware ceiling: 45% each way
-    const SERVO_RAIL_US = 800         // firmware's full speed, 1500 +/- 800 us
+    const SERVO_KNEE_US = 300         // past this the servos barely get faster
+    const GYRO_MAX_BASE_US = 200      // gyro drive base speed, mid-way up the useful range
+    // Speed against pulse width from stop, % of top speed: mean of both wheels in both
+    // directions on one 2.1.4 robot (Dec 2026). Used only to stretch the gyro drives.
+    const SERVO_CURVE_US = [0, 75, 100, 150, 200, 250, 300, 350, 400, 800]
+    const SERVO_CURVE_PCT = [0, 44, 51, 65, 79, 87, 94.5, 96.6, 97.2, 100]
     const MAX_INTEGRAL = MAX_DIFFERENCE_US / (US_PER_CORRECTION * KI_HEADING)
 
     let gyroState = 0                 // 0 not looked for yet, 1 found, -1 not found
@@ -536,6 +545,21 @@ namespace roversa {
     let lastSteadyDifference = 0
     let lastMaxDifference = 0
     let lastSideMm = 0
+    let lastBaseUs = 0
+
+    /* Speed at a pulse offset from stop, % of top speed, from SERVO_CURVE. */
+    function servoSpeedPercent(offsetUs: number): number {
+        const n = SERVO_CURVE_US.length
+        if (offsetUs >= SERVO_CURVE_US[n - 1]) return SERVO_CURVE_PCT[n - 1]
+        for (let i = 1; i < n; i++) {
+            if (offsetUs <= SERVO_CURVE_US[i]) {
+                const x0 = SERVO_CURVE_US[i - 1]
+                const y0 = SERVO_CURVE_PCT[i - 1]
+                return y0 + (SERVO_CURVE_PCT[i] - y0) * (offsetUs - x0) / (SERVO_CURVE_US[i] - x0)
+            }
+        }
+        return 0
+    }
 
     function gyroWrite(reg: number, value: number): boolean {
         const b = pins.createBuffer(2)
@@ -654,11 +678,11 @@ namespace roversa {
         // forwards, and the opposite going backwards.
         let m = clamp(dir * correctionUs, -MAX_DIFFERENCE_US, MAX_DIFFERENCE_US)
         if (m > 0) {
-            const up = Math.min(m / 2, Math.max(0, SERVO_RAIL_US - leftUs))
+            const up = Math.min(m / 2, Math.max(0, SERVO_KNEE_US - leftUs))
             leftUs += up
             rightUs = Math.max(0, rightUs - (m - up))
         } else if (m < 0) {
-            const up = Math.min(-m / 2, Math.max(0, SERVO_RAIL_US - rightUs))
+            const up = Math.min(-m / 2, Math.max(0, SERVO_KNEE_US - rightUs))
             rightUs += up
             leftUs = Math.max(0, leftUs - (-m - up))
         }
@@ -685,6 +709,7 @@ namespace roversa {
      */
     function driveStraightGyro(dir: number, ms: number): void {
         if (!gyroReady()) {
+            lastBaseUs = 0
             driveStraight(dir);
             basic.pause(ms);
             stop();
@@ -698,9 +723,15 @@ namespace roversa {
         } else if (trim < 0) {
             left = 100 + 2 * trim;
         }
-        // Same pulse widths as setMotors: 1000 us is full speed at 100%.
-        const leftUs = left * speedPercent / 10
-        const rightUs = right * speedPercent / 10
+        // Same pulse widths as setMotors (1000 us is full speed at 100%), brought
+        // down into the servos' useful range, keeping the trim's ratio. The drive
+        // then runs longer by how much slower that is, to cover the same distance.
+        const topUs = speedPercent * 10
+        const scale = topUs > GYRO_MAX_BASE_US ? GYRO_MAX_BASE_US / topUs : 1
+        const leftUs = left * speedPercent / 10 * scale
+        const rightUs = right * speedPercent / 10 * scale
+        const slowdown = scale < 1 ? servoSpeedPercent(topUs) / Math.max(1, servoSpeedPercent(topUs * scale)) : 1
+        ms = ms * slowdown
 
         let heading = 0       // degrees turned since the start, left positive
         let integral = 0
@@ -714,7 +745,7 @@ namespace roversa {
         let steadyDifferenceSum = 0
         let steadyCount = 0
         let sideMm = 0
-        const mmPerSecond = stepSize * 1000 / msPerStep
+        const mmPerSecond = stepSize * 1000 / msPerStep / slowdown
         const start = input.runningTimeMicros()
         let last = start
         let deadline = start
@@ -754,6 +785,7 @@ namespace roversa {
         lastSteadyDifference = steadyCount > 0 ? steadyDifferenceSum / steadyCount : 0
         lastMaxDifference = maxDifference
         lastSideMm = sideMm
+        lastBaseUs = Math.max(leftUs, rightUs)
         stop();
     }
 
@@ -853,10 +885,11 @@ namespace roversa {
      *     both directions)
      *   6 largest wheel difference applied, us
      *   7 estimated distance from the starting line at the end, mm (left positive)
+     *   8 base pulse offset of the faster wheel, us
      */
     export function gyroLastDrive(what: number): number {
         const values = [lastLoops, lastPeriodUs, lastHeading, lastMaxHeading, lastSteadyHeading,
-            lastSteadyDifference, lastMaxDifference, lastSideMm]
+            lastSteadyDifference, lastMaxDifference, lastSideMm, lastBaseUs]
         return what >= 0 && what < values.length ? values[what] : 0
     }
 
