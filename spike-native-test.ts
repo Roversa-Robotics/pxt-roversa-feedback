@@ -56,6 +56,7 @@ function sendNativeResult() {
 function startSpikeNative() {
     radio.setGroup(RADIO_GROUP)
     radio.setTransmitPower(7)
+    radio.setTransmitSerialNumber(true) // receiver shows which robot sent it
 
     basic.showNumber(roversaspike.answer())
     basic.pause(1200)

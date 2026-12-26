@@ -89,7 +89,7 @@ computer side, not in the C++ arm.
 
 | Board | Arm | T1 whoami | T4 period mean/jitter (us) | T3 bias sd | Drive deviation (mm) | Notes |
 |---|---|---|---|---|---|---|
-| 2.1.4 | C++ | 0x6A @ 0x6B ✅ | 22 540 – 23 996 (`sleep(20)`) | ≈3.8 LSB (still run) | spun left (to check) | 42 ✅, T2 ✅, read ≈0.56 ms. See notes below |
+| 2.1.4 | C++ | 0x6A @ 0x6B ✅ | still: 22 540 – 23 996 (`sleep(20)`); driving: 19 999, 19 973–20 027 | ≈3.8 LSB still, 2.9 LSB before drive | T5a gyro: +10.9° (left) in 3 s; floor mm pending | 42 ✅, T2 ✅, read 0.57 ms, 0 I2C errors with motors on. See notes |
 | 2.1.4 | TS  | | | | | |
 | 2.1.6 | C++ | | | | | |
 | 2.1.6 | TS  | | | | | |
@@ -112,6 +112,19 @@ computer side, not in the C++ arm.
   on the computer side (two readers on one port). The C++ now sends like
   `serial.writeLine` anyway.
 - Drive suite result lost on reconnect (reset) → radio added.
+
+### Notes — 2.1.4, C++ arm, drive (T5a, via radio), 25 Dec 2026
+
+- 151 reads in 3 s, period 19 999 us (19 973–20 027), all ≤ 21 ms. With
+  the motors on, `sleep(20)` held 20 ms instead of the ~24 ms seen with
+  the robot still. Not explained yet; one guess is that the servo PWM
+  (also 20 ms) wakes the scheduler. Check in the TS arm.
+- I2C read 566 us mean, 581 max, 0 errors with the servos running.
+- Bias 55.6 LSB (≈0.97 dps), sd 2.9 LSB, not moved.
+- Rate during the drive: mean +3.6 dps, sd 2.7 dps, range −14.1…+10.5 dps
+  (vibration). Integrated heading +10.9° over 3 s (measured dt and nominal
+  dt agree). If + is counter-clockwise on 2.1.4, the robot curved ~11°
+  left: open-loop drift, the thing heading-hold should remove.
 
 **Decision (Option A native vs Option B TypeScript), and why:**
 

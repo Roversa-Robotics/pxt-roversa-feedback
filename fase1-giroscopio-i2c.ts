@@ -515,6 +515,7 @@ function startSpikeTs() {
 
     radio.setGroup(GROUP_R)
     radio.setTransmitPower(7)
+    radio.setTransmitSerialNumber(true) // el receptor muestra qué robot lo mandó
     log("RUN", "listo. B = prueba quieta (o volcar resultado guardado). Logo (mantener) = prueba con motores sin cable.")
     basic.showString("F1")
 }
