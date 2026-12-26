@@ -406,15 +406,71 @@ roversa.onEvent(RoversaButton.Forward, RoversaEvent.Click, function () { reportE
  * run, with end_deg within 2 degrees of 0 and period_us near 20000. A "measure" run
  * shows the robot's own drift: compare its side_mm with the tape.
  * ---------------------------------------------------------------------------------------------- */
-/* Drive speed for group F, in % (see "set speed"). The extension's default is 80;
+/* What group F runs. Change it here and download:
+     1  straight-drive runs (tap the logo: gyro correcting; B + logo: measuring only)
+     2  servo curve: one wheel at a time, each direction, at growing pulse widths,
+        while the gyro measures how fast the robot pivots on the other wheel. That
+        turn rate grows with the wheel's speed, so it shows where each servo stops
+        getting faster. Needs a clear circle of about 40 cm around the robot.
+        Tap the logo; takes about 2 minutes. */
+const GROUP_F_TEST = 2
+
+/* Drive speed for group F test 1, in % (see "set speed"). The extension's default is 80;
    the firmware's heading hold was tuned at 50. Change it here, download, and the
    rows say which speed they ran at. */
 const GROUP_F_SPEED = 50
 
 datalogger.includeTimestamp(FlashLogTimeStampFormat.None)
 datalogger.mirrorToSerial(true)
-datalogger.setColumnTitles("run", "leg", "speed", "gyro", "period_us",
-    "end_deg", "max_deg", "steady_deg", "steady_us", "side_mm")
+if (GROUP_F_TEST == 2) {
+    datalogger.setColumnTitles("wheel", "dir", "offset_us", "rate_dps", "sd_dps", "gyro")
+} else {
+    datalogger.setColumnTitles("run", "leg", "speed", "gyro", "period_us",
+        "end_deg", "max_deg", "steady_deg", "steady_us", "side_mm")
+}
+
+/* Test 2: run one wheel at 1500 us + dir * offset (P1 left, P2 right, mirrored),
+   the other one stopped, and log the mean turn rate once the wheel has settled.
+   Columns: wheel (left/right), dir (forward/backward), offset_us from stop,
+   rate_dps mean turn rate (absolute), sd_dps its spread, gyro mounting. */
+function servoCurve() {
+    const offsets = [25, 50, 75, 100, 150, 200, 250, 300, 350, 400, 500, 600, 700, 800]
+    roversa.calibrateGyro()
+    for (let w = 0; w < 2; w++) {
+        for (let d = 0; d < 2; d++) {
+            const dir = d == 0 ? 1 : -1
+            for (let k = 0; k < offsets.length; k++) {
+                const left = w == 0
+                const pulse = left ? 1500 + dir * offsets[k] : 1500 - dir * offsets[k]
+                pins.analogWritePin(left ? AnalogPin.P2 : AnalogPin.P1, 0)   // other wheel off
+                pins.servoSetPulse(left ? AnalogPin.P1 : AnalogPin.P2, pulse)
+                basic.pause(700)                                          // let it settle
+                let sum = 0
+                let sumSq = 0
+                let n = 0
+                const end = input.runningTime() + 800
+                while (input.runningTime() < end) {
+                    const r = roversa.gyroYawRate()
+                    sum += r
+                    sumSq += r * r
+                    n++
+                    basic.pause(20)
+                }
+                const mean = sum / n
+                const sd = Math.sqrt(Math.max(0, sumSq / n - mean * mean))
+                datalogger.log(
+                    datalogger.createCV("wheel", left ? "left" : "right"),
+                    datalogger.createCV("dir", dir > 0 ? "forward" : "backward"),
+                    datalogger.createCV("offset_us", offsets[k]),
+                    datalogger.createCV("rate_dps", Math.round(Math.abs(mean) * 10) / 10),
+                    datalogger.createCV("sd_dps", Math.round(sd * 10) / 10),
+                    datalogger.createCV("gyro", roversa.gyroOrientation())
+                )
+            }
+            roversa.stop(1)
+        }
+    }
+}
 
 /* Save the last gyro drive as one row. */
 function logGyroLeg(run: string, leg: string) {
@@ -435,6 +491,15 @@ function logGyroLeg(run: string, leg: string) {
 
 input.onLogoEvent(TouchButtonEvent.Pressed, function () {
     groupRunning = true
+    if (GROUP_F_TEST == 2) {
+        serial.writeLine("Group F: servo curve")
+        basic.showString("GF")
+        servoCurve()
+        basic.showIcon(IconNames.Yes)
+        serial.writeLine("Group F: finished")
+        groupRunning = false
+        return
+    }
     const run = input.buttonIsPressed(Button.B) ? "measure" : "gyro"
     serial.writeLine("Group F: " + run + " run")
     basic.showString("GF")

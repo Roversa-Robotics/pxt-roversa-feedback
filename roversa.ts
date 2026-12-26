@@ -871,6 +871,14 @@ namespace roversa {
     }
 
     /**
+     * The gyro's yaw rate now, in degrees per second, left (counter-clockwise)
+     * positive; 0 without a gyro. For testing (test.ts group F, servo curve). Not a block.
+     */
+    export function gyroYawRate(): number {
+        return gyroReady() ? yawRate() : 0
+    }
+
+    /**
      * For testing only: turn the gyro correction off to measure the same drive
      * without it. Not a block. Leave it on in real programs.
      */
