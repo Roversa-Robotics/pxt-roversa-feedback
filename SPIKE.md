@@ -89,8 +89,8 @@ computer side, not in the C++ arm.
 
 | Board | Arm | T1 whoami | T4 period mean/jitter (us) | T3 bias sd | Drive deviation (mm) | Notes |
 |---|---|---|---|---|---|---|
-| 2.1.4 (robot A) | C++ | 0x6A @ 0x6B ✅ | 22 540 – 23 996 (`sleep(20)`) | ≈3.8 LSB | spun left (not measured; drive data lost on reset) | 42 ✅, T2 ✅. Logs labelled R1 |
-| 2.1.4 (robot B) | C++ | 0x6A @ 0x6B ✅ | still 20 000 (19 961–20 264); driving 19 999 (19 973–20 027) | 15 LSB still (probably touched), 2.9 LSB before drive | T5a: 18 mm left; gyro +10.9°. T5b pending | read 0.57 ms, 0 I2C errors with motors on. Logs also labelled R1 |
+| 2.1.4 (robot A) | C++ | 0x6A @ 0x6B ✅ | 22 540 – 23 996 (`sleep(20)`) | ≈3.8 LSB | spun left (not measured; drive data lost on reset) | 42 ✅, T2 ✅. Logs labelled R1. Battery ran flat afterwards: likely low during these runs, so re-run when charged |
+| 2.1.4 (robot B) | C++ | 0x6A @ 0x6B ✅ | still 20 000 (19 961–20 264); driving 19 999 (19 973–20 027) | 15 LSB still (probably touched), 2.9 LSB before drive | T5a (reads): 18 mm left, gyro +10.9°. T5b (no reads): ~13 mm left | read 0.57 ms, 0 I2C errors with motors on. Logs also labelled R1 |
 | 2.1.4 | TS  | | | | | |
 | 2.1.6 | C++ | | | | | |
 | 2.1.6 | TS  | | | | | |
@@ -135,6 +135,13 @@ computer side, not in the C++ arm.
   0.19 rad over ~190 mm (3 s at 50 %, scaled from 150 mm in 1.5 s at
   80 %) ends ≈ 190 × 0.19 / 2 ≈ 18 mm off. The gyro heading is good
   enough to steer on.
+- T5a with reads drifted 18 mm, T5b without reads ~13 mm, both left.
+  One run each, by eye, so 5 mm is within run-to-run spread (start
+  placement, caster). No sign yet that the I2C reads disturb the servos;
+  three runs of each would settle it.
+- Robot A's battery went flat after its runs, which fits its spin.
+  Battery should not change sleep timing, so its ~24 ms is still most
+  likely the grid edge; re-running A charged will tell.
 - Still: rate sd 0.05 dps, heading drift 0.2° in 10 s after bias
   correction. The still-run bias sd (15 LSB, range −170…62) is far higher
   than before the drive (2.9): the robot was probably still settling after
