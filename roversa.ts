@@ -513,7 +513,10 @@ namespace roversa {
     // Firmware gains, in % of its 800 us servo swing, added to both wheels.
     const KP_RATE = 1.0               // per dps
     const KP_HEADING = 3.0            // per degree
-    const KI_HEADING = 0.3            // per degree * second
+    // The firmware's 0.3 took about 10 s to remove the steady heading error that
+    // the proportional term leaves (2.5-4 degrees on robot B at 200 us). 1.0 takes
+    // about 2 s and still settles without overshoot by the loop's numbers.
+    const KI_HEADING = 1.0            // per degree * second
     // One firmware unit on both wheels is 8 us each way: 16 us of difference.
     const US_PER_CORRECTION = 16
     const MAX_DIFFERENCE_US = 720     // firmware ceiling: 45% each way
@@ -546,6 +549,16 @@ namespace roversa {
     let lastMaxDifference = 0
     let lastSideMm = 0
     let lastBaseUs = 0
+    let lastStartUs = 0
+
+    // What the integral term learned in the last drive in each direction
+    // (0 forwards, 1 backwards), and the base wheel speeds it learned it at.
+    // The next drive in that direction at the same speeds starts from it, so it
+    // does not have to learn the wheels' difference again. RAM only: a reset
+    // starts from 0.
+    let learnedIntegral = [0, 0]
+    let learnedLeftUs = [-1, -1]
+    let learnedRightUs = [-1, -1]
 
     /* Speed at a pulse offset from stop, % of top speed, from SERVO_CURVE. */
     function servoSpeedPercent(offsetUs: number): number {
@@ -734,7 +747,10 @@ namespace roversa {
         ms = ms * slowdown
 
         let heading = 0       // degrees turned since the start, left positive
-        let integral = 0
+        const side = dir > 0 ? 0 : 1
+        const sameSpeeds = Math.abs(learnedLeftUs[side] - leftUs) < 1 && Math.abs(learnedRightUs[side] - rightUs) < 1
+        let integral = sameSpeeds ? learnedIntegral[side] : 0
+        lastStartUs = KI_HEADING * integral * US_PER_CORRECTION
         let maxDifference = 0
         let loops = 0
         // For the report: largest heading, and means over the second half of
@@ -786,6 +802,12 @@ namespace roversa {
         lastMaxDifference = maxDifference
         lastSideMm = sideMm
         lastBaseUs = Math.max(leftUs, rightUs)
+        // Keep what the integral learned, if the drive was long enough to learn it.
+        if (gyroCorrectionOn && ms >= 1000) {
+            learnedIntegral[side] = integral
+            learnedLeftUs[side] = leftUs
+            learnedRightUs[side] = rightUs
+        }
         stop();
     }
 
@@ -886,10 +908,12 @@ namespace roversa {
      *   6 largest wheel difference applied, us
      *   7 estimated distance from the starting line at the end, mm (left positive)
      *   8 base pulse offset of the faster wheel, us
+     *   9 wheel difference the drive started with, learned from the last drive in
+     *     the same direction, us (+ = steer right)
      */
     export function gyroLastDrive(what: number): number {
         const values = [lastLoops, lastPeriodUs, lastHeading, lastMaxHeading, lastSteadyHeading,
-            lastSteadyDifference, lastMaxDifference, lastSideMm, lastBaseUs]
+            lastSteadyDifference, lastMaxDifference, lastSideMm, lastBaseUs, lastStartUs]
         return what >= 0 && what < values.length ? values[what] : 0
     }
 

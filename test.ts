@@ -400,6 +400,8 @@ roversa.onEvent(RoversaButton.Forward, RoversaEvent.Click, function () { reportE
  *   steady_deg   mean heading over the second half of the leg
  *   steady_us    mean wheel difference asked for over the second half, us
  *                (+ = steer right, in both directions)
+ *   start_us     wheel difference the leg started with, learned from the last gyro
+ *                leg in the same direction (0 on the first one after a reset)
  *   side_mm      how far the gyro thinks the robot ended from its starting line
  *   (all angles and sides: left positive)
  *
@@ -433,7 +435,7 @@ if (GROUP_F_TEST == 2) {
     datalogger.setColumnTitles("wheel", "dir", "offset_us", "rate_dps", "sd_dps", "gyro")
 } else {
     datalogger.setColumnTitles("run", "leg", "speed", "base_us", "period_us",
-        "end_deg", "max_deg", "steady_deg", "steady_us", "side_mm")
+        "end_deg", "max_deg", "steady_deg", "steady_us", "start_us", "side_mm")
 }
 
 /* Test 2: run one wheel at 1500 us + dir * offset (P1 left, P2 right, mirrored),
@@ -492,6 +494,7 @@ function logGyroLeg(run: string, leg: string) {
         datalogger.createCV("max_deg", r10(roversa.gyroLastDrive(3))),
         datalogger.createCV("steady_deg", r10(roversa.gyroLastDrive(4))),
         datalogger.createCV("steady_us", Math.round(roversa.gyroLastDrive(5))),
+        datalogger.createCV("start_us", Math.round(roversa.gyroLastDrive(9))),
         datalogger.createCV("side_mm", Math.round(roversa.gyroLastDrive(7)))
     )
 }
