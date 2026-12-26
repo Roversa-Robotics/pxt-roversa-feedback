@@ -194,6 +194,20 @@ more than the simpler build.
 
 **Decision (Option A native vs Option B TypeScript), and why:**
 
+**Option B, TypeScript, without a shared `roversa-core`** (decided by Mari,
+25 Dec 2026). On 2.1.4 the native loop gave no timing or sensor
+advantage (see the side-by-side table), and TS avoids the native build.
+The heading loop is ported to TS from the firmware's `forwardStraight()`
+instead of being shared with it.
+
+Must carry into the TS implementation:
+- Deadline pacing for the 20 ms loop (`basic.pause` to just before the
+  next mark + `control.waitMicros`), never a bare `basic.pause(20)`.
+- Integrate heading with the **measured** dt.
+- Yaw sign: **2.1.6 not tested** (no board available). The 2.1.6 mounts
+  the gyro upside down; the TS code must detect it like the firmware
+  does, and someone with a 2.1.6 must test before release.
+
 ## Cleanup
 
 Once the decision is recorded, delete the losing arm and the spike
