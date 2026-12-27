@@ -529,6 +529,14 @@ namespace roversa {
     let gyroKpHeading = [3.0, 1.5]
     let gyroKiHeading = [1.0, 0.5]
     const RATE_SMOOTHING = 0.5        // share of each new rate reading in the smoothed rate
+    // Gyro readings per 20 ms loop. The gyro measures at 416 Hz, so a jolt shorter
+    // than the loop (a rough start) can fall between two readings once every 20 ms
+    // and never reach the heading; 5 readings, 4 ms apart, catch it.
+    // setGyroSampling() changes it for testing (1 is how it was).
+    let gyroSubsamples = 5
+    // The wheels speed up over this many ms at the start of a gyro drive, from
+    // SERVO_FLOOR_US, instead of jumping to full speed. setGyroRamp() changes it.
+    let gyroRampMs = 300
     // One firmware unit on both wheels is 8 us each way: 16 us of difference.
     const US_PER_CORRECTION = 16
     const MAX_DIFFERENCE_US = 720     // firmware ceiling: 45% each way
@@ -567,6 +575,7 @@ namespace roversa {
     let lastBaseUs = 0
     let lastStartUs = 0
     let lastRateSd = 0
+    let lastJoltHeading = 0
 
     // The mean correction over the second half of the last drive in each
     // direction (0 forwards, 1 backwards), in firmware units, and the base wheel
@@ -806,20 +815,47 @@ namespace roversa {
         let steadyRateSquares = 0
         let sideMm = 0
         const mmPerSecond = stepSize * 1000 / msPerStep / slowdown
+        // The ramp covers about half the distance it would at full speed: add that back.
+        const rampMs = Math.max(0, gyroRampMs)
+        ms += rampMs / 2
+        const subsamples = Math.max(1, Math.round(gyroSubsamples))
+        const subUs = Math.idiv(GYRO_LOOP_US, subsamples)
+        let joltHeading = 0
         const start = input.runningTimeMicros()
         let last = start
         let deadline = start
         while (input.runningTimeMicros() - start < ms * 1000) {
-            const rate = yawRate()
-            const now = input.runningTimeMicros()
-            const dt = (now - last) / 1000000
-            last = now
-            heading += rate * dt
+            // Several readings through the loop; the heading adds up each one.
+            const loopStart = last
+            let rateSum = 0
+            for (let k = 0; k < subsamples; k++) {
+                if (k > 0) {
+                    const wait = loopStart + k * subUs - input.runningTimeMicros()
+                    if (wait > 0) control.waitMicros(wait)
+                }
+                const r = yawRate()
+                const t = input.runningTimeMicros()
+                heading += r * (t - last) / 1000000
+                last = t
+                rateSum += r
+            }
+            const rate = rateSum / subsamples
+            const dt = (last - loopStart) / 1000000
             smoothRate += RATE_SMOOTHING * (rate - smoothRate)
             integral = clamp(integral + heading * dt, -maxIntegral, maxIntegral)
             let correction = gyroKpRate[side] * smoothRate + gyroKpHeading[side] * heading + ki * integral
             if (!gyroCorrectionOn) correction = 0
-            const applied = setWheelsWithCorrection(dir, leftUs, rightUs, correction * US_PER_CORRECTION)
+            // Soft start: both wheels from SERVO_FLOOR_US up to their speed.
+            const elapsedMs = (last - start) / 1000
+            let leftNow = leftUs
+            let rightNow = rightUs
+            if (elapsedMs < rampMs) {
+                const f = elapsedMs / rampMs
+                if (leftUs > SERVO_FLOOR_US) leftNow = SERVO_FLOOR_US + (leftUs - SERVO_FLOOR_US) * f
+                if (rightUs > SERVO_FLOOR_US) rightNow = SERVO_FLOOR_US + (rightUs - SERVO_FLOOR_US) * f
+            }
+            if (elapsedMs < 500 && Math.abs(heading) > Math.abs(joltHeading)) joltHeading = heading
+            const applied = setWheelsWithCorrection(dir, leftNow, rightNow, correction * US_PER_CORRECTION)
             if (applied > maxDifference) maxDifference = applied
             loops++
 
@@ -849,6 +885,7 @@ namespace roversa {
         lastMaxDifference = maxDifference
         lastSideMm = sideMm
         lastBaseUs = Math.max(leftUs, rightUs)
+        lastJoltHeading = joltHeading
         lastRateSd = 0
         if (steadyCount > 1) {
             const meanRate = steadyRateSum / steadyCount
@@ -964,10 +1001,11 @@ namespace roversa {
      *     the same direction, us (+ = steer right)
      *  10 spread (standard deviation) of the yaw rate over the second half, dps:
      *     how much the robot wobbles
+     *  11 heading furthest from 0 in the first 500 ms (the start), degrees
      */
     export function gyroLastDrive(what: number): number {
         const values = [lastLoops, lastPeriodUs, lastHeading, lastMaxHeading, lastSteadyHeading,
-            lastSteadyDifference, lastMaxDifference, lastSideMm, lastBaseUs, lastStartUs, lastRateSd]
+            lastSteadyDifference, lastMaxDifference, lastSideMm, lastBaseUs, lastStartUs, lastRateSd, lastJoltHeading]
         return what >= 0 && what < values.length ? values[what] : 0
     }
 
@@ -995,6 +1033,21 @@ namespace roversa {
      */
     export function setGyroCorrection(on: boolean): void {
         gyroCorrectionOn = on
+    }
+
+    /**
+     * For testing only: gyro readings per 20 ms loop (1 to 5). Not a block.
+     */
+    export function setGyroSampling(readingsPerLoop: number): void {
+        gyroSubsamples = readingsPerLoop
+    }
+
+    /**
+     * For testing only: how many ms the wheels take to reach full speed at the
+     * start of a gyro drive (0: at once, as before). Not a block.
+     */
+    export function setGyroRamp(ms: number): void {
+        gyroRampMs = ms
     }
 
     /**
