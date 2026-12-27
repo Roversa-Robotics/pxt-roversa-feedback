@@ -492,7 +492,8 @@ namespace roversa {
      *     range, and stretch the drive time by the measured curve to cover the
      *     same distance. The correction speeds up the slow wheel up to 300 us and
      *     slows the fast one for the rest.
-     *   - No learned bias, bump detection or gyro turns yet.
+     *   - Gyro turns (turnGyro) follow the firmware's spinTo(); see there.
+     *   - No bump detection, and no heading kept from one block to the next yet.
      * Without a gyro (micro:bit not in a Roversa, a board without one, or the
      * simulator) the gyro blocks drive exactly like their timed counterparts.
      ************************************************************************************************************************************************/
@@ -956,13 +957,190 @@ namespace roversa {
         driveStraightGyro(-1, msForDistance(howFar));
     }
 
+    /* Gyro turns, ported from the firmware's spinTo() and sampledTurnLoop()
+       (3.2.x). The robot spins on the spot until the gyro has measured the angle,
+       slowing down for the last TURN_SLOW_ZONE degrees. It cuts the motors
+       early by how far it coasted last time (learned per direction), keeps
+       measuring while it coasts to a halt, then tops up with up to two slow
+       nudges if it is still short. It never backs out of an overshoot (the
+       firmware found that made turns worse). */
+    const TURN_SLOW_ZONE = 25         // degrees before the target where it slows down
+    const TURN_TOL_DEG = 2            // short by this much or less: done
+    const TURN_MAX_NUDGES = 2
+    const TURN_NUDGE_MS = 800
+    const TURN_LOOP_US = 4000         // turns read the gyro every 4 ms
+    const TURN_MAX_FAST_US = SERVO_KNEE_US
+    const TURN_MIN_FAST_US = GYRO_MIN_BASE_US
+    const TURN_MIN_SLOW_US = 110
+    // Degrees the robot coasted after the motors were cut, learned from each
+    // finished turn: 0 left, 1 right. RAM only.
+    let turnCoastLead = [0, 0]
+    // Degrees turned so far in the turn's direction, while a turn runs.
+    let turnDone = 0
+    let turnPeakRate = 0
+    let turnCoast = 0
+
+    // Numbers from the last gyro turn, for gyroLastTurn().
+    let lastTurnTarget = 0
+    let lastTurnDone = 0
+    let lastTurnLead = 0
+    let lastTurnCoast = 0
+    let lastTurnNudges = 0
+    let lastTurnPeak = 0
+    let lastTurnMs = 0
+    let lastTurnReached = 0
+    let lastTurnFastUs = 0
+
+    /* Both wheels at us from stop, spinning the robot: dir 1 right, -1 left. */
+    function spinWheels(dir: number, us: number): void {
+        // Right: left wheel forwards (above 1500 on P1), right wheel backwards
+        // (above 1500 on P2, as the motors are mirrored).
+        pins.servoSetPulse(AnalogPin.P1, 1500 + dir * us)
+        pins.servoSetPulse(AnalogPin.P2, 1500 + dir * us)
+    }
+
+    /* Spin until turnDone is within lead of target degrees, or timeoutMs; then
+       cut the motors and keep measuring through the coast. True if it got there. */
+    function spinTo(target: number, dir: number, fastUs: number, slowUs: number,
+        lead: number, timeoutMs: number): boolean {
+        const begin = input.runningTimeMicros()
+        let last = begin
+        let reached = false
+        while (true) {
+            const r = yawRate()
+            const t = input.runningTimeMicros()
+            // Right turns lower the heading (left positive): count them up.
+            turnDone += -dir * r * (t - last) / 1000000
+            last = t
+            if (Math.abs(r) > turnPeakRate) turnPeakRate = Math.abs(r)
+            const remaining = target - turnDone
+            if (remaining <= lead) {
+                reached = true
+                break
+            }
+            if (t - begin >= timeoutMs * 1000) break
+            spinWheels(dir, remaining < TURN_SLOW_ZONE ? slowUs : fastUs)
+            const wait = t + TURN_LOOP_US - input.runningTimeMicros()
+            if (wait > 0) control.waitMicros(wait)
+        }
+        pins.analogWritePin(AnalogPin.P1, 0)
+        pins.analogWritePin(AnalogPin.P2, 0)
+
+        // Keep measuring through the coast until the robot is still: at least
+        // 150 ms, done after 80 ms under 3 dps, at most 600 ms.
+        const atCut = turnDone
+        const cut = input.runningTimeMicros()
+        last = cut
+        let quietMs = 0
+        while (true) {
+            basic.pause(10)
+            const r = yawRate()
+            const t = input.runningTimeMicros()
+            const dtMs = (t - last) / 1000
+            turnDone += -dir * r * dtMs / 1000
+            last = t
+            quietMs = Math.abs(r) < 3 ? quietMs + dtMs : 0
+            const sinceCut = (t - cut) / 1000
+            if (sinceCut >= 150 && quietMs >= 80) break
+            if (sinceCut >= 600) break
+        }
+        turnCoast = turnDone - atCut
+        return reached
+    }
+
+    /* Turn deg degrees: dir 1 right, -1 left. Without a gyro, by time as before. */
+    function turnGyro(dir: number, deg: number): void {
+        if (deg <= 0) return
+        if (!gyroReady()) {
+            lastTurnFastUs = 0
+            spin(dir)
+            basic.pause((deg * milliSecInASecond) / Math.max(1, numberOfDegreesPerSec))
+            stop()
+            return
+        }
+        const side = dir > 0 ? 1 : 0
+        // Fast enough to turn briskly, never past the knee where the servos stop
+        // getting faster; "set speed" still slows it down, to TURN_MIN_FAST_US.
+        const fastUs = clamp(speedPercent * 10, TURN_MIN_FAST_US, TURN_MAX_FAST_US)
+        const slowUs = Math.max(TURN_MIN_SLOW_US, fastUs / 2)
+        // Three times the calibrated time for this angle, and at least 2 s.
+        const timeoutMs = Math.max(2000, 3 * deg * milliSecInASecond / Math.max(1, numberOfDegreesPerSec))
+        const lead = turnCoastLead[side]
+        const start = input.runningTimeMicros()
+        turnDone = 0
+        turnPeakRate = 0
+        const ok = spinTo(deg, dir, fastUs, slowUs, lead, timeoutMs)
+        // Learn the coast from a turn that finished normally.
+        if (ok) turnCoastLead[side] = clamp(0.5 * lead + 0.5 * turnCoast, 0, 20)
+        const coast = turnCoast
+        let nudges = 0
+        while (nudges < TURN_MAX_NUDGES && deg - turnDone > TURN_TOL_DEG) {
+            spinTo(deg, dir, slowUs, slowUs, 0, TURN_NUDGE_MS)
+            nudges++
+        }
+        lastTurnTarget = deg
+        lastTurnDone = turnDone
+        lastTurnLead = lead
+        lastTurnCoast = coast
+        lastTurnNudges = nudges
+        lastTurnPeak = turnPeakRate
+        lastTurnMs = Math.idiv(input.runningTimeMicros() - start, 1000)
+        lastTurnReached = ok ? 1 : 0
+        lastTurnFastUs = fastUs
+        stop()
+    }
+
+    /**
+     * Turns right through the requested degrees, measuring the turn with the gyro,
+     * and then stops. It does not need "calibrate ms needed for a full turn".
+     * Without a gyro it turns by time like "turn right".
+     * @param deg how far to turn, eg: 90
+     */
+    //% blockId=roversa_gyro_turn_right
+    //% group="Gyro" weight=61
+    //% block="turn right %deg|degrees (gyro)"
+    //% deg.min=0 deg.max=360 deg.defl=90
+    export function turnRightGyro(deg: number): void {
+        turnGyro(1, deg)
+    }
+
+    /**
+     * Turns left through the requested degrees, measuring the turn with the gyro,
+     * and then stops. It does not need "calibrate ms needed for a full turn".
+     * Without a gyro it turns by time like "turn left".
+     * @param deg how far to turn, eg: 90
+     */
+    //% blockId=roversa_gyro_turn_left
+    //% group="Gyro" weight=60
+    //% block="turn left %deg|degrees (gyro)"
+    //% deg.min=0 deg.max=360 deg.defl=90
+    export function turnLeftGyro(deg: number): void {
+        turnGyro(-1, deg)
+    }
+
+    /**
+     * One number from the last gyro turn, for testing (test.ts group F). Not a block.
+     *   0 degrees asked for       1 degrees turned, by the gyro (after the coast)
+     *   2 coast lead used, degrees (motors cut this much early)
+     *   3 coast measured on the main spin, degrees
+     *   4 slow nudges after the main spin
+     *   5 peak yaw rate, dps      6 time, ms
+     *   7 1 if the main spin got there, 0 if it timed out
+     *   8 fast spin speed, us from stop (0: no gyro, turned by time)
+     */
+    export function gyroLastTurn(what: number): number {
+        const values = [lastTurnTarget, lastTurnDone, lastTurnLead, lastTurnCoast,
+            lastTurnNudges, lastTurnPeak, lastTurnMs, lastTurnReached, lastTurnFastUs]
+        return what >= 0 && what < values.length ? values[what] : 0
+    }
+
     /**
      * Measures the gyro while the robot is held still (about 1.5 seconds).
      * Optional: the first gyro drive does a shorter measurement by itself.
      * Use this at the start of a program, or again if the gyro drives start to curve.
      */
     //% blockId=roversa_gyro_calibrate
-    //% group="Gyro" weight=61
+    //% group="Gyro" weight=59
     //% block="calibrate gyro (hold still)"
     export function calibrateGyro(): void {
         if (gyroState != 1) gyroFind()
@@ -974,7 +1152,7 @@ namespace roversa {
      * True when Roversa's gyro answers. Without it, the gyro blocks drive by time only.
      */
     //% blockId=roversa_gyro_found
-    //% group="Gyro" weight=60
+    //% group="Gyro" weight=58
     //% block="gyro found"
     export function gyroFound(): boolean {
         if (gyroState == 0) gyroFind()

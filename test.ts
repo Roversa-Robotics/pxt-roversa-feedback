@@ -417,8 +417,22 @@ roversa.onEvent(RoversaButton.Forward, RoversaEvent.Click, function () { reportE
         while the gyro measures how fast the robot pivots on the other wheel. That
         turn rate grows with the wheel's speed, so it shows where each servo stops
         getting faster. Needs a clear circle of about 40 cm around the robot.
-        Tap the logo; takes about 2 minutes. */
-const GROUP_F_TEST: number = 1
+        Tap the logo; takes about 2 minutes.
+     3  gyro turns: tap the logo; the robot turns right GROUP_F_TURN_DEG four
+        times, waits 8 s (countdown) so you can check with the square how far it
+        is from where it started, then turns left four times and waits again.
+        Each turn is one row:
+          dir        right / left       n        1 to 4
+          target     degrees asked      turned   degrees turned, by the gyro
+          lead       coast lead used: motors cut this many degrees early
+          coast      degrees it coasted after the motors were cut
+          nudges     slow top-ups after the main spin (0 to 2)
+          peak_dps   fastest turn rate  ms       time for the turn
+          ok         1 if the main spin got there, 0 if it timed out
+        After four 90 degree turns the robot should face the way it started. */
+const GROUP_F_TEST: number = 3
+/* Angle of each turn in group F test 3. */
+const GROUP_F_TURN_DEG = 90
 
 /* Drive speed for group F test 1, in % (see "set speed"). The extension's default is 80;
    the firmware's heading hold was tuned at 50. Change it here, download, and the
@@ -451,6 +465,9 @@ datalogger.includeTimestamp(FlashLogTimeStampFormat.None)
 datalogger.mirrorToSerial(true)
 if (GROUP_F_TEST == 2) {
     datalogger.setColumnTitles("wheel", "dir", "offset_us", "rate_dps", "sd_dps", "gyro")
+} else if (GROUP_F_TEST == 3) {
+    datalogger.setColumnTitles("dir", "n", "target", "turned", "lead", "coast",
+        "nudges", "peak_dps", "ms", "ok")
 } else {
     datalogger.setColumnTitles("run", "leg", "base_us", "rate_sd",
         "end_deg", "jolt_deg", "steady_deg", "steady_us", "start_us", "side_mm")
@@ -516,8 +533,53 @@ function logGyroLeg(run: string, leg: string) {
     )
 }
 
+/* Test 3: four gyro turns one way (dir 1 right, -1 left), one row each. */
+function turnSet(dir: number) {
+    const r10 = (x: number) => Math.round(x * 10) / 10
+    for (let n = 1; n <= 4; n++) {
+        if (dir > 0) roversa.turnRightGyro(GROUP_F_TURN_DEG)
+        else roversa.turnLeftGyro(GROUP_F_TURN_DEG)
+        datalogger.log(
+            datalogger.createCV("dir", dir > 0 ? "right" : "left"),
+            datalogger.createCV("n", n),
+            datalogger.createCV("target", roversa.gyroLastTurn(0)),
+            datalogger.createCV("turned", r10(roversa.gyroLastTurn(1))),
+            datalogger.createCV("lead", r10(roversa.gyroLastTurn(2))),
+            datalogger.createCV("coast", r10(roversa.gyroLastTurn(3))),
+            datalogger.createCV("nudges", roversa.gyroLastTurn(4)),
+            datalogger.createCV("peak_dps", Math.round(roversa.gyroLastTurn(5))),
+            datalogger.createCV("ms", roversa.gyroLastTurn(6)),
+            datalogger.createCV("ok", roversa.gyroLastTurn(7))
+        )
+        basic.pause(500)
+    }
+}
+
+function countdown() {
+    for (let s = 8; s > 0; s--) {
+        basic.showNumber(s)
+        basic.pause(1000)
+    }
+    basic.clearScreen()
+}
+
 input.onLogoEvent(TouchButtonEvent.Pressed, function () {
     groupRunning = true
+    if (GROUP_F_TEST == 3) {
+        serial.writeLine("Group F: gyro turns")
+        basic.showString("GF")
+        roversa.setSpeed(GROUP_F_SPEED)
+        roversa.calibrateGyro()
+        turnSet(1)
+        countdown()
+        turnSet(-1)
+        countdown()
+        roversa.setSpeed(80)
+        basic.showIcon(IconNames.Yes)
+        serial.writeLine("Group F: finished")
+        groupRunning = false
+        return
+    }
     if (GROUP_F_TEST == 2) {
         serial.writeLine("Group F: servo curve")
         basic.showString("GF")

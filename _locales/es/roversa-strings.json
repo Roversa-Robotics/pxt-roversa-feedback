@@ -43,6 +43,8 @@
   "roversa.backwardGyro|block": "retroceder recto (giroscopio)",
   "roversa.driveForwardsGyro|block": "avanzar %howFar|mm recto (giroscopio)",
   "roversa.driveBackwardsGyro|block": "retroceder %howFar|mm recto (giroscopio)",
+  "roversa.turnRightGyro|block": "girar a la derecha %deg|grados (giroscopio)",
+  "roversa.turnLeftGyro|block": "girar a la izquierda %deg|grados (giroscopio)",
   "roversa.calibrateGyro|block": "calibrar giroscopio (sin mover)",
   "roversa.gyroFound|block": "giroscopio encontrado",
   "{id:group}Gyro": "Giroscopio",
