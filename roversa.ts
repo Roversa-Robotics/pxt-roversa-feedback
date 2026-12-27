@@ -537,6 +537,10 @@ namespace roversa {
     // The wheels speed up over this many ms at the start of a gyro drive, from
     // SERVO_FLOOR_US, instead of jumping to full speed. setGyroRamp() changes it.
     let gyroRampMs = 300
+    // A drive whose yaw rate spread over the second half is above this, dps,
+    // was disturbed. Normal drives on robots B and Estrella: 1.5-6. Estrella
+    // caught on an obstacle: 10.6.
+    const LEARN_MAX_RATE_SD = 8
     // One firmware unit on both wheels is 8 us each way: 16 us of difference.
     const US_PER_CORRECTION = 16
     const MAX_DIFFERENCE_US = 720     // firmware ceiling: 45% each way
@@ -892,7 +896,12 @@ namespace roversa {
             lastRateSd = Math.sqrt(Math.max(0, steadyRateSquares / steadyCount - meanRate * meanRate))
         }
         // Keep the correction the drive settled on, if it was long enough to settle.
-        if (gyroCorrectionOn && steadyCount > 10) {
+        // Once there is one for these speeds, skip a drive that wobbled (a bump,
+        // the robot caught on something, a hand): its correction was spent on that,
+        // not on the wheels, and would knock the next drive off line. A drive with
+        // nothing learned yet is kept anyway: anything is closer than 0.
+        const disturbed = lastRateSd > LEARN_MAX_RATE_SD
+        if (gyroCorrectionOn && steadyCount > 10 && !(sameSpeeds && disturbed)) {
             learnedCorrection[side] = lastSteadyDifference / US_PER_CORRECTION
             learnedLeftUs[side] = leftUs
             learnedRightUs[side] = rightUs

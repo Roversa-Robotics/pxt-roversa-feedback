@@ -440,7 +440,7 @@ const GROUP_F_KP_HEADING = 3.0
 const GROUP_F_KI = 1.0
 const GROUP_F_BACK_KP_RATE = 0.4
 const GROUP_F_BACK_KP_HEADING = 1.5
-const GROUP_F_BACK_KI = 1.0
+const GROUP_F_BACK_KI = 0.5
 /* Gyro readings per 20 ms loop (1 = once per loop, as before; 5 = every 4 ms),
    and how long the wheels take to reach full speed at the start, ms (0 = at once,
    as before). */
