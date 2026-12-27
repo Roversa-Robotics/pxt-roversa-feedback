@@ -396,7 +396,9 @@ roversa.onEvent(RoversaButton.Forward, RoversaEvent.Click, function () { reportE
  *                other columns mean nothing
  *   rate_sd      spread of the yaw rate over the second half, dps: how much the
  *                robot wobbles (compare "gyro" against "measure")
- *   end_deg      heading at the end         max_deg     largest heading
+ *   end_deg      heading at the end of the drive loop
+ *   stop_deg     how much the robot turned in the 600 ms after the drive stopped,
+ *                while the wheels came to a halt (the drive loop no longer sees it)
  *   steady_deg   mean heading over the second half of the leg
  *   steady_us    mean wheel difference asked for over the second half, us
  *                (+ = steer right, in both directions)
@@ -446,7 +448,7 @@ if (GROUP_F_TEST == 2) {
     datalogger.setColumnTitles("wheel", "dir", "offset_us", "rate_dps", "sd_dps", "gyro")
 } else {
     datalogger.setColumnTitles("run", "leg", "base_us", "rate_sd",
-        "end_deg", "max_deg", "steady_deg", "steady_us", "start_us", "side_mm")
+        "end_deg", "stop_deg", "steady_deg", "steady_us", "start_us", "side_mm")
 }
 
 /* Test 2: run one wheel at 1500 us + dir * offset (P1 left, P2 right, mirrored),
@@ -492,8 +494,25 @@ function servoCurve() {
     }
 }
 
-/* Save the last gyro drive as one row. */
-function logGyroLeg(run: string, leg: string) {
+/* Degrees the robot turns over the next ms milliseconds, left positive, from
+   the gyro. Called right after a drive, it catches any turn while the wheels
+   stop, which the drive loop has already stopped measuring. */
+function turnOver(ms: number): number {
+    let turned = 0
+    const start = input.runningTimeMicros()
+    let last = start
+    while (input.runningTimeMicros() - start < ms * 1000) {
+        const rate = roversa.gyroYawRate()
+        const now = input.runningTimeMicros()
+        turned += rate * (now - last) / 1000000
+        last = now
+        basic.pause(5)
+    }
+    return turned
+}
+
+/* Save the last gyro drive as one row, with stopDeg from turnOver(). */
+function logGyroLeg(run: string, leg: string, stopDeg: number) {
     const r10 = (x: number) => Math.round(x * 10) / 10
     datalogger.log(
         datalogger.createCV("run", run),
@@ -501,7 +520,7 @@ function logGyroLeg(run: string, leg: string) {
         datalogger.createCV("base_us", Math.round(roversa.gyroLastDrive(8))),
         datalogger.createCV("rate_sd", Math.round(roversa.gyroLastDrive(10) * 10) / 10),
         datalogger.createCV("end_deg", r10(roversa.gyroLastDrive(2))),
-        datalogger.createCV("max_deg", r10(roversa.gyroLastDrive(3))),
+        datalogger.createCV("stop_deg", r10(stopDeg)),
         datalogger.createCV("steady_deg", r10(roversa.gyroLastDrive(4))),
         datalogger.createCV("steady_us", Math.round(roversa.gyroLastDrive(5))),
         datalogger.createCV("start_us", Math.round(roversa.gyroLastDrive(9))),
@@ -530,7 +549,7 @@ input.onLogoEvent(TouchButtonEvent.Pressed, function () {
     roversa.setGyroGains(true, GROUP_F_BACK_KP_RATE, GROUP_F_BACK_KP_HEADING, GROUP_F_BACK_KI)
     roversa.calibrateGyro()
     roversa.driveForwardsGyro(GROUP_F_MM)
-    logGyroLeg(run, "out")
+    logGyroLeg(run, "out", turnOver(600))
 
     // Time to measure the distance from the line.
     for (let s = 8; s > 0; s--) {
@@ -540,7 +559,7 @@ input.onLogoEvent(TouchButtonEvent.Pressed, function () {
     basic.clearScreen()
 
     roversa.driveBackwardsGyro(GROUP_F_MM)
-    logGyroLeg(run, "back")
+    logGyroLeg(run, "back", turnOver(600))
     roversa.setGyroCorrection(true)
     roversa.setSpeed(80)                  // back to the extension's default
 
