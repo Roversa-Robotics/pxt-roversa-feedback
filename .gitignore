@@ -1,0 +1,8 @@
+# Local build with the pxt command line (see "Developing locally" in README.md)
+node_modules/
+pxt_modules/
+built/
+package.json
+package-lock.json
+# Data read off the micro:bit by "make data"
+logs/

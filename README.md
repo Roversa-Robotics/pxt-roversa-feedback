@@ -231,6 +231,24 @@ from the micro:bit buttons and logo.
 How to run the tests, what each group should do, and the pass and fail criteria for
 each one are documented in the comment block at the top of `test.ts`.
 
+## Developing locally
+
+You can build and flash the tests without the MakeCode editor, using the `pxt` command line and Node.js.
+
+Setup, once:
+
+```
+npm install -g pxt
+pxt target microbit
+pxt install
+```
+
+Then, with the micro:bit plugged in:
+
+- `make` saves the data on the micro:bit to `logs/` (flashing wipes it), builds the extension with `test.ts`, and flashes it.
+- `make data` prints the table in `MY_DATA.HTM` and keeps a copy in `logs/`.
+- `make build` only builds, into `built/binary.hex`.
+
 ## Acknowledgements
 
 Roversa's servo handling started from Kitronik's
