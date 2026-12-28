@@ -27,23 +27,31 @@ text = open(path, "rb").read().decode("latin-1")
 text = text.replace("\xff", "\n").replace("\x00", "\n").replace("\r", "")
 lines = text.split("\n")
 
-# Known header rows: group F drive runs and the servo curve.
-HEADERS = ("run,leg,", "wheel,dir,")
-start = None
-for n, line in enumerate(lines):
-    if line.startswith(HEADERS):
-        start = n
-if start is None:
+# A header row: column names (word characters only, no numbers on their own),
+# followed by a row with as many cells. Take the last one in the file.
+NAME = re.compile(r"^[A-Za-z_][\w]*$")
+CELL = re.compile(r"^[\w.\-]+$")
+
+
+def is_header(n):
+    cells = lines[n].split(",")
+    if len(cells) < 2 or not all(NAME.match(c) for c in cells):
+        return False
+    nxt = lines[n + 1].split(",") if n + 1 < len(lines) else []
+    return len(nxt) == len(cells) and all(CELL.match(c) for c in nxt)
+
+
+headers = [n for n in range(len(lines)) if is_header(n)]
+if not headers:
     sys.exit("No data in %s yet." % path)
+start = headers[-1]
+HEADERS = (lines[start],)
 
 header = lines[start].split(",")
 rows = [header]
 for line in lines[start + 1:]:
     cells = line.split(",")
     if len(cells) != len(header) or not re.match(r"^[\w.\-, ]+$", line):
-        continue
-    if line.startswith(HEADERS):
-        rows = [header]   # a newer table started: keep only that one
         continue
     rows.append(cells)
 

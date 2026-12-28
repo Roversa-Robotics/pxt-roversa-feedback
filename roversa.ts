@@ -973,8 +973,12 @@ namespace roversa {
     const TURN_MIN_FAST_US = GYRO_MIN_BASE_US
     const TURN_MIN_SLOW_US = 110
     // Degrees the robot coasted after the motors were cut, learned from each
-    // finished turn: 0 left, 1 right. RAM only.
-    let turnCoastLead = [0, 0]
+    // finished turn: 0 left, 1 right. RAM only. Starts at a typical coast so the
+    // first turns don't overshoot by it: Estrella coasted about 4 degrees turning
+    // left and 8 turning right, and its first turns, from 0, ended 4 and 7
+    // degrees past.
+    const TURN_FIRST_LEAD = 5
+    let turnCoastLead = [TURN_FIRST_LEAD, TURN_FIRST_LEAD]
     // Degrees turned so far in the turn's direction, while a turn runs.
     let turnDone = 0
     let turnPeakRate = 0
