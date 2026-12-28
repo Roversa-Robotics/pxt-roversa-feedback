@@ -429,8 +429,26 @@ roversa.onEvent(RoversaButton.Forward, RoversaEvent.Click, function () { reportE
           nudges     slow top-ups after the main spin (0 to 2)
           peak_dps   fastest turn rate  ms       time for the turn
           ok         1 if the main spin got there, 0 if it timed out
-        After four 90 degree turns the robot should face the way it started. */
-const GROUP_F_TEST: number = 3
+        After four 90 degree turns the robot should face the way it started.
+     4  square: tap the logo for "lock" (lock heading first), hold B and tap the
+        logo for "free" (each block on its own, as without lock heading). The
+        robot drives GROUP_F_SQUARE_MM and turns right 90 degrees, four times,
+        then waits 8 s (countdown): check with the square how far it ended from
+        where it started, and how turned. One row per move:
+          run        lock / free        n        1 to 4
+          step       drive / turn
+          heading    robot heading since the start, by the gyro (left positive)
+          target     heading it was holding (lock only; free: 0)
+          error      heading - target, degrees
+          side_mm    drives: how far off its line the drive ended
+          turned     turns: degrees turned
+          ms         time for the move
+        Expected: "lock" ends facing the start direction (heading near -360,
+        error near 0) and closer to the start point than "free". */
+const GROUP_F_TEST: number = 4
+/* Side of the square in group F test 4, as asked of the gyro blocks, mm
+   (robot B drove about 1.6 times this). */
+const GROUP_F_SQUARE_MM = 200
 /* Angle of each turn in group F test 3. */
 const GROUP_F_TURN_DEG = 90
 
@@ -465,6 +483,9 @@ datalogger.includeTimestamp(FlashLogTimeStampFormat.None)
 datalogger.mirrorToSerial(true)
 if (GROUP_F_TEST == 2) {
     datalogger.setColumnTitles("wheel", "dir", "offset_us", "rate_dps", "sd_dps", "gyro")
+} else if (GROUP_F_TEST == 4) {
+    datalogger.setColumnTitles("run", "n", "step", "heading", "target", "error",
+        "side_mm", "turned", "ms")
 } else if (GROUP_F_TEST == 3) {
     datalogger.setColumnTitles("dir", "n", "target", "turned", "lead", "coast",
         "nudges", "peak_dps", "ms", "ok")
@@ -555,6 +576,38 @@ function turnSet(dir: number) {
     }
 }
 
+/* Test 4: one row for the move just made. */
+function logSquareStep(run: string, n: number, step: string, ms: number, startHeading: number) {
+    const r10 = (x: number) => Math.round(x * 10) / 10
+    const heading = roversa.gyroHeading(0) - startHeading
+    const target = run == "lock" ? roversa.gyroHeading(1) : 0
+    datalogger.log(
+        datalogger.createCV("run", run),
+        datalogger.createCV("n", n),
+        datalogger.createCV("step", step),
+        datalogger.createCV("heading", r10(heading)),
+        datalogger.createCV("target", r10(target)),
+        datalogger.createCV("error", r10(heading - target)),
+        datalogger.createCV("side_mm", step == "drive" ? Math.round(roversa.gyroLastDrive(7)) : 0),
+        datalogger.createCV("turned", step == "turn" ? r10(roversa.gyroLastTurn(1)) : 0),
+        datalogger.createCV("ms", ms)
+    )
+}
+
+function square(run: string) {
+    roversa.resetHeading()
+    if (run == "lock") roversa.lockHeading()
+    const startHeading = roversa.gyroHeading(0)
+    for (let n = 1; n <= 4; n++) {
+        let t = input.runningTime()
+        roversa.driveForwardsGyro(GROUP_F_SQUARE_MM)
+        logSquareStep(run, n, "drive", input.runningTime() - t, startHeading)
+        t = input.runningTime()
+        roversa.turnRightGyro(90)
+        logSquareStep(run, n, "turn", input.runningTime() - t, startHeading)
+    }
+}
+
 function countdown() {
     for (let s = 8; s > 0; s--) {
         basic.showNumber(s)
@@ -565,6 +618,21 @@ function countdown() {
 
 input.onLogoEvent(TouchButtonEvent.Pressed, function () {
     groupRunning = true
+    if (GROUP_F_TEST == 4) {
+        const run = input.buttonIsPressed(Button.B) ? "free" : "lock"
+        serial.writeLine("Group F: square, " + run)
+        basic.showString("GF")
+        roversa.setSpeed(GROUP_F_SPEED)
+        roversa.calibrateGyro()
+        square(run)
+        countdown()
+        roversa.resetHeading()
+        roversa.setSpeed(80)
+        basic.showIcon(IconNames.Yes)
+        serial.writeLine("Group F: finished")
+        groupRunning = false
+        return
+    }
     if (GROUP_F_TEST == 3) {
         serial.writeLine("Group F: gyro turns")
         basic.showString("GF")

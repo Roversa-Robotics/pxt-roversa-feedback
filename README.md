@@ -196,6 +196,10 @@ Roversa has a gyroscope that measures how fast it turns. The gyro blocks use it 
 
 `turn right 90 degrees (gyro)` and `turn left 90 degrees (gyro)` spin the robot until the gyro has measured the angle, so they don't need "calibrate ms needed for a full turn". They slow down near the end, and learn how far the robot coasts after the motors stop to stop that much earlier next time.
 
+`lock heading (gyro)` makes the direction the robot faces now "straight" for all the gyro blocks after it: drives steer back to it and each gyro turn turns from it, so small errors don't add up over a sequence, until `reset heading (gyro)`. Turns made with timed blocks or by hand count too.
+
+`auto calibrate (gyro)` is meant for `on start`: it measures the gyro, drives one step forward and back, and turns right and left 90 degrees, so the first gyro moves of the program are already accurate. The robot needs one step of free space in front of it.
+
 The first gyro block in a program measures the gyro for half a second, and the robot must be still while it does. Use `calibrate gyro (hold still)` at the start of the program to do this at a moment you choose. Each gyro block remembers how much it had to steer to stay straight, separately for forwards and backwards, so the next one at the same speed starts closer to straight. A drive that wobbled a lot, for example because the robot bumped into something, is not remembered. This memory is lost when the micro:bit restarts. The gyro blocks always run the motors as if the speed were between 15 and 20, where the motors respond best to the corrections, and change the time so they cover the same distance as the timed blocks at your speed. So at speeds above 20 they drive more slowly than the timed blocks, and below 15 faster. If the micro:bit is not in a Roversa, or in the simulator, the gyro blocks drive by time like the blocks above.
 
 ```block
@@ -222,6 +226,18 @@ roversa.turnRightGyro(90)
 roversa.turnLeftGyro(90)
 ```
 *Turns left the requested degrees, measured with the gyro, then stops*
+```block
+roversa.autoCalibrateGyro()
+```
+*Measures the gyro and makes a few short moves to learn how the robot drives and turns*
+```block
+roversa.lockHeading()
+```
+*Keeps the direction the robot faces now as straight for the gyro blocks that follow*
+```block
+roversa.resetHeading()
+```
+*Forgets the locked heading*
 ```block
 roversa.calibrateGyro()
 ```

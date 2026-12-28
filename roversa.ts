@@ -493,7 +493,9 @@ namespace roversa {
      *     same distance. The correction speeds up the slow wheel up to 300 us and
      *     slows the fast one for the rest.
      *   - Gyro turns (turnGyro) follow the firmware's spinTo(); see there.
-     *   - No bump detection, and no heading kept from one block to the next yet.
+     *   - Each block holds its own starting heading, unless "lock heading" keeps
+     *     one for the whole sequence (headingNow / headingTarget).
+     *   - No bump detection yet.
      * Without a gyro (micro:bit not in a Roversa, a board without one, or the
      * simulator) the gyro blocks drive exactly like their timed counterparts.
      ************************************************************************************************************************************************/
@@ -707,12 +709,14 @@ namespace roversa {
     }
 
     function calibrate(durationMs: number): void {
+        gyroBusy = true
         if (!yawSignDetected) detectYawSign()
         // Up to three tries if the robot moved; then keep the last one.
         for (let attempt = 0; attempt < 3; attempt++) {
             if (measureGyroBias(durationMs)) break
         }
         gyroCalibrated = true
+        gyroBusy = false
     }
 
     /* Split a wheel difference of m us (m >= 0) between speeding up the faster
@@ -778,6 +782,16 @@ namespace roversa {
             stop();
             return;
         }
+        // With the heading locked, start from the error against the locked
+        // heading; a large one (the robot was turned by hand or by a timed block)
+        // is turned out on the spot first, so the drive doesn't start with a swerve.
+        if (headingLocked) {
+            const offBy = headingNow - headingTarget
+            if (offBy > HEADING_TURN_FIRST_DEG) spinTurn(1, offBy)
+            else if (offBy < -HEADING_TURN_FIRST_DEG) spinTurn(-1, -offBy)
+        }
+        gyroBusy = true
+        const startError = headingLocked ? headingNow - headingTarget : 0
         let trim = dir > 0 ? steerTrimForward : steerTrimBackward;
         let left = 100;
         let right = 100;
@@ -799,7 +813,9 @@ namespace roversa {
         const slowdown = scale != 1 ? servoSpeedPercent(topUs) / Math.max(1, servoSpeedPercent(topUs * scale)) : 1
         ms = ms * slowdown
 
-        let heading = 0       // degrees turned since the start, left positive
+        // Degrees off the heading to hold, left positive: the locked heading, or
+        // the one the drive started with.
+        let heading = startError
         const side = dir > 0 ? 0 : 1
         const sameSpeeds = Math.abs(learnedLeftUs[side] - leftUs) < 1 && Math.abs(learnedRightUs[side] - rightUs) < 1
         const ki = Math.max(0.01, gyroKiHeading[side])
@@ -902,11 +918,16 @@ namespace roversa {
         // not on the wheels, and would knock the next drive off line. A drive with
         // nothing learned yet is kept anyway: anything is closer than 0.
         const disturbed = lastRateSd > LEARN_MAX_RATE_SD
-        if (gyroCorrectionOn && steadyCount > 10 && !(sameSpeeds && disturbed)) {
+        // Nor from one that started off line: that correction went into pulling
+        // back the error, not into the wheels (the firmware skips them too).
+        const startedOff = Math.abs(startError) > LEARN_MAX_START_ERROR_DEG
+        if (gyroCorrectionOn && steadyCount > 10 && !(sameSpeeds && disturbed) && !startedOff) {
             learnedCorrection[side] = lastSteadyDifference / US_PER_CORRECTION
             learnedLeftUs[side] = leftUs
             learnedRightUs[side] = rightUs
         }
+        headingNow += heading - startError
+        gyroBusy = false
         stop();
     }
 
@@ -955,6 +976,44 @@ namespace roversa {
     //% block="drive backwards %howFar|mm straight (gyro)"
     export function driveBackwardsGyro(howFar: number): void {
         driveStraightGyro(-1, msForDistance(howFar));
+    }
+
+    /* Heading kept across blocks ("lock heading" until "reset heading"). headingNow
+       is the robot's heading since the lock, left positive: the gyro blocks add
+       what they measure, and between them a background loop keeps adding the
+       gyro, so turns by timed blocks or by hand count too. headingTarget is the
+       heading to hold: 0 at the lock, moved by each gyro turn. Unlocked, each
+       gyro block holds the heading it starts with, as before. */
+    let headingLocked = false
+    let headingNow = 0
+    let headingTarget = 0
+    let gyroBusy = false              // a gyro block is reading the gyro itself
+    let trackerStarted = false
+    // Standing still the gyro still reads a few hundredths of a dps after
+    // calibration; below this the background loop counts nothing, so the
+    // heading does not creep while the robot waits. Real turns are far faster.
+    const TRACK_DEADBAND_DPS = 0.5
+    // A drive that starts this far off the locked heading turns on the spot first.
+    const HEADING_TURN_FIRST_DEG = 10
+    // A drive that starts further off than this is not learned from.
+    const LEARN_MAX_START_ERROR_DEG = 3
+
+    function startTracker(): void {
+        if (trackerStarted) return
+        trackerStarted = true
+        control.inBackground(function () {
+            let last = input.runningTimeMicros()
+            while (true) {
+                basic.pause(10)
+                const t = input.runningTimeMicros()
+                if (headingLocked && !gyroBusy && gyroState == 1) {
+                    let r = yawRate()
+                    if (Math.abs(r) < TRACK_DEADBAND_DPS) r = 0
+                    headingNow += r * (t - last) / 1000000
+                }
+                last = t
+            }
+        })
     }
 
     /* Gyro turns, ported from the firmware's spinTo() and sampledTurnLoop()
@@ -1062,6 +1121,21 @@ namespace roversa {
             stop()
             return
         }
+        if (!headingLocked) {
+            spinTurn(dir, deg)
+            return
+        }
+        // Locked: aim at the locked heading turned by deg, so the turn also takes
+        // out whatever the last moves left over (the firmware does the same).
+        headingTarget -= dir * deg
+        const needed = dir * (headingNow - headingTarget)
+        if (needed > TURN_TOL_DEG) spinTurn(dir, needed)
+        else if (needed < -TURN_TOL_DEG) spinTurn(-dir, -needed)   // already past
+    }
+
+    /* Spin deg degrees on the spot (dir 1 right, -1 left), measured by the gyro. */
+    function spinTurn(dir: number, deg: number): void {
+        gyroBusy = true
         const side = dir > 0 ? 1 : 0
         // Fast enough to turn briskly, never past the knee where the servos stop
         // getting faster; "set speed" still slows it down, to TURN_MIN_FAST_US.
@@ -1091,6 +1165,8 @@ namespace roversa {
         lastTurnMs = Math.idiv(input.runningTimeMicros() - start, 1000)
         lastTurnReached = ok ? 1 : 0
         lastTurnFastUs = fastUs
+        headingNow -= dir * turnDone
+        gyroBusy = false
         stop()
     }
 
@@ -1139,12 +1215,68 @@ namespace roversa {
     }
 
     /**
+     * Gets the gyro blocks ready in one go, for "on start": measures the gyro with
+     * the robot still, then drives forward one step and back, and turns right and
+     * left 90 degrees, so it learns how much each direction must steer and how far
+     * its turns coast. The robot ends about where it started. Needs one step of
+     * free space in front of it. Takes about 10 seconds. Without a gyro it does nothing.
+     */
+    //% blockId=roversa_gyro_autocalibrate
+    //% group="Gyro" weight=59
+    //% block="auto calibrate (gyro)"
+    export function autoCalibrateGyro(): void {
+        if (gyroState != 1) gyroFind()
+        if (gyroState != 1) return
+        calibrate(1500)
+        driveStraightGyro(1, msPerStep)
+        driveStraightGyro(-1, msPerStep)
+        turnGyro(1, 90)
+        turnGyro(-1, 90)
+    }
+
+    /**
+     * From now on, the gyro blocks keep the direction the robot faces now as
+     * "straight": drives steer back to it, and each gyro turn turns from it, so
+     * errors don't add up over a sequence. Turning the robot with timed blocks or
+     * by hand counts too. Until "reset heading", or for ever.
+     */
+    //% blockId=roversa_gyro_lock_heading
+    //% group="Gyro" weight=57
+    //% block="lock heading (gyro)"
+    export function lockHeading(): void {
+        if (!gyroReady()) return
+        headingNow = 0
+        headingTarget = 0
+        headingLocked = true
+        startTracker()
+    }
+
+    /**
+     * Forgets the locked heading: each gyro block holds the direction it starts
+     * with again, as without "lock heading".
+     */
+    //% blockId=roversa_gyro_reset_heading
+    //% group="Gyro" weight=56
+    //% block="reset heading (gyro)"
+    export function resetHeading(): void {
+        headingLocked = false
+    }
+
+    /**
+     * For testing: the robot's heading since "lock heading" and the heading it is
+     * holding, degrees, left positive (0: heading now, 1: heading to hold). Not a block.
+     */
+    export function gyroHeading(what: number): number {
+        return what == 1 ? headingTarget : headingNow
+    }
+
+    /**
      * Measures the gyro while the robot is held still (about 1.5 seconds).
      * Optional: the first gyro drive does a shorter measurement by itself.
      * Use this at the start of a program, or again if the gyro drives start to curve.
      */
     //% blockId=roversa_gyro_calibrate
-    //% group="Gyro" weight=59
+    //% group="Gyro" weight=58
     //% block="calibrate gyro (hold still)"
     export function calibrateGyro(): void {
         if (gyroState != 1) gyroFind()
@@ -1156,7 +1288,7 @@ namespace roversa {
      * True when Roversa's gyro answers. Without it, the gyro blocks drive by time only.
      */
     //% blockId=roversa_gyro_found
-    //% group="Gyro" weight=58
+    //% group="Gyro" weight=55
     //% block="gyro found"
     export function gyroFound(): boolean {
         if (gyroState == 0) gyroFind()
