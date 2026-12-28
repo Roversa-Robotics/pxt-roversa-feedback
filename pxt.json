@@ -23,8 +23,5 @@
     "supportedTargets": [
         "microbit"
     ],
-    "preferredEditor": "tsprj",
-    "testDependencies": {
-        "datalogger": "*"
-    }
+    "preferredEditor": "tsprj"
 }

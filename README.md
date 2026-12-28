@@ -61,6 +61,8 @@ roversa.onEvent(RoversaButton.Menu, RoversaEvent.Down, function() {
 *Registers code to run when a Roversa event is detected.*
 
 ### Calibrate
+The calibration blocks are under **more**, at the end of the Roversa blocks. With the gyro blocks (below) most programs no longer need them: the gyro keeps the robot straight and measures its turns. They are still there for the timed blocks, and programs that use them keep working.
+
 Calibration is split into three groups, one for each thing Roversa needs to know. Work through them in order: steering first, then distance, then turning. Each group has the blocks that store a setting, and the test blocks you use to find the right value. No maths required — the extension does the conversion for you.
 
 #### Steering calibration
@@ -249,17 +251,13 @@ roversa.gyroFound()
 
 ## Testing
 
-The test suite lives in [test.ts](test.ts). It covers every block in the extension,
-split into six groups: one group of automatic checks on the calibration values, which
-runs on start and needs no hardware, and five manual groups that drive a real Roversa
-from the micro:bit buttons and logo.
+[test.ts](test.ts) is a short example program that uses the gyro blocks from the Roversa buttons: Menu auto calibrates, Play drives a square with the heading locked, and the arrow buttons drive one step or turn 90 degrees. It also runs in the simulator.
 
-How to run the tests, what each group should do, and the pass and fail criteria for
-each one are documented in the comment block at the top of `test.ts`.
+The diagnostics used to develop and tune the extension are in [diagnostics/gyro-tests.ts](diagnostics/gyro-tests.ts). They cover every block, in six groups: automatic checks on the calibration values, and manual groups that drive a real Roversa and log the gyro drives and turns with the datalogger. How to run each group and its pass and fail criteria are in the comment block at the top of that file. They are not part of the extension: build them with `make diag` (below).
 
 ## Developing locally
 
-You can build and flash the tests without the MakeCode editor, using the `pxt` command line and Node.js.
+You can build and flash the example or the diagnostics without the MakeCode editor, using the `pxt` command line and Node.js.
 
 Setup, once:
 
@@ -272,6 +270,7 @@ pxt install
 Then, with the micro:bit plugged in:
 
 - `make` saves the data on the micro:bit to `logs/` (flashing wipes it), builds the extension with `test.ts`, and flashes it.
+- `make diag` does the same with the diagnostics, `diagnostics/gyro-tests.ts`, in place of `test.ts`.
 - `make data` prints the table in `MY_DATA.HTM` and keeps a copy in `logs/`.
 - `make build` only builds, into `built/binary.hex`.
 

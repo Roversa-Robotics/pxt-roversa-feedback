@@ -308,7 +308,7 @@ namespace roversa {
      * @param percent eg: 70
      */
     //% blockId=roversa_set_speed
-    //% group="Steering calibration" weight=76
+    //% group="Steering calibration" weight=76 advanced=true
     //% block="set speed to %percent|\\%"
     //% percent.min=0 percent.max=100 percent.defl=70
     export function setSpeed(percent: number): void {
@@ -319,7 +319,7 @@ namespace roversa {
      * The current speed, as a percentage of full speed.
      */
     //% blockId=roversa_get_speed
-    //% group="Steering calibration" weight=75
+    //% group="Steering calibration" weight=75 advanced=true
     //% block="speed (\\%)"
     export function speed(): number {
         return speedPercent;
@@ -336,7 +336,7 @@ namespace roversa {
      * @param direction which way of driving this correction applies to
      */
     //% blockId=roversa_set_steer_trim
-    //% group="Steering calibration" weight=74
+    //% group="Steering calibration" weight=74 advanced=true
     //% block="set steer trim to %amount || for %direction"
     //% amount.min=-50 amount.max=50 amount.defl=0
     //% direction.defl=RoversaDirection.Both
@@ -352,14 +352,13 @@ namespace roversa {
         }
     }
 
-
     /**
      * The current steer trim, -50 to 50.
      * Reports the forward correction unless you pick backward.
      * @param direction which way of driving to report, eg: RoversaDirection.Forward
      */
     //% blockId=roversa_get_steer_trim
-    //% group="Steering calibration" weight=73
+    //% group="Steering calibration" weight=73 advanced=true
     //% block="steer trim || for %direction"
     //% direction.defl=RoversaDirection.Forward
     export function steerTrimValue(direction: RoversaDirection = RoversaDirection.Forward): number {
@@ -371,7 +370,7 @@ namespace roversa {
      * @param milliseconds how long to drive, eg: 1000
      */
     //% blockId=roversa_drive_for_seconds
-    //% group="Distance calibration" weight=70
+    //% group="Distance calibration" weight=70 advanced=true
     //% block="test: drive forward for %milliseconds|ms"
     //% milliseconds.min=0 milliseconds.defl=1000
     export function driveForwardForMilliseconds(milliseconds: number): void {
@@ -386,7 +385,7 @@ namespace roversa {
      * @param milliseconds how long to drive, eg: 1000
      */
     //% blockId=roversa_drive_back_for_seconds
-    //% group="Distance calibration" weight=69
+    //% group="Distance calibration" weight=69 advanced=true
     //% block="test: drive backward for %milliseconds|ms"
     //% milliseconds.min=0 milliseconds.defl=1000
     export function driveBackwardForMilliseconds(milliseconds: number): void {
@@ -402,7 +401,7 @@ namespace roversa {
      * @param distPerSec : How many mm per second the robot does.
      */
     //% blockId=roversa_set_movement_speed_param
-    //% group="Distance calibration" weight=60 deprecated=true
+    //% group="Distance calibration" weight=60 advanced=true deprecated=true
     //% block="calibrate drive amount to %distPerSec|mm per second"
     export function setDistancePerSecond(distPerSec: number): void {
         msPerStep = stepSize * milliSecInASecond / Math.max(1, distPerSec)
@@ -415,7 +414,7 @@ namespace roversa {
      * @param mm the length of one step in millimeters, eg: 150
      */
     //% blockId=roversa_set_step_size
-    //% group="Distance calibration" weight=72
+    //% group="Distance calibration" weight=72 advanced=true
     //% block="set step size to %mm|mm"
     //% mm.min=1 mm.defl=150
     export function setStepSize(mm: number): void {
@@ -426,7 +425,7 @@ namespace roversa {
      * The current step size, in millimeters.
      */
     //% blockId=roversa_get_step_size
-    //% group="Distance calibration" weight=71
+    //% group="Distance calibration" weight=71 advanced=true
     //% block="step size (mm)"
     export function stepSizeValue(): number {
         return stepSize;
@@ -438,7 +437,7 @@ namespace roversa {
      * @param milliseconds : How many milliseconds it takes to move one step.
      */
     //% blockId=roversa_set_movement_time_param
-    //% group="Distance calibration" weight=68
+    //% group="Distance calibration" weight=68 advanced=true
     //% block="calibrate %milliseconds|ms needed to move one step"
     //% milliseconds.min=1 milliseconds.defl=1000
     export function setMovementTime(milliseconds: number): void {
@@ -452,7 +451,7 @@ namespace roversa {
      * @param milliseconds how long to turn, eg: 1000
      */
     //% blockId=roversa_turn_for_seconds
-    //% group="Turn calibration" weight=67
+    //% group="Turn calibration" weight=67 advanced=true
     //% block="test: turn right for %milliseconds|ms"
     //% milliseconds.min=0 milliseconds.defl=1000
     export function turnRightForMilliseconds(milliseconds: number): void {
@@ -467,7 +466,7 @@ namespace roversa {
      * @param milliseconds : How many milliseconds it takes to turn 360 degrees.
      */
     //% blockId=roversa_set_turn_time_param
-    //% group="Turn calibration" weight=66
+    //% group="Turn calibration" weight=66 advanced=true
     //% block="calibrate %milliseconds|ms needed for a full turn"
     //% milliseconds.min=1 milliseconds.defl=2000
     export function setTurnTime(milliseconds: number): void {
@@ -486,7 +485,7 @@ namespace roversa {
      *     step: basic.pause(20) lands on a 4 ms scheduler grid and gave 24 ms loops.
      *   - Heading is held per block: each drive keeps the heading it started with.
      *   - The servos stop getting faster at about 300 us from stop (measured with
-     *     the gyro on a 2.1.4 robot, test.ts group F test 2), so the default 80%
+     *     the gyro on a 2.1.4 robot, diagnostics/gyro-tests.ts group F test 2), so the default 80%
      *     (800 us) and even 50% are flat out, where a correction changes nothing.
      *     The gyro blocks drive at most 200 us from stop, mid-way up the useful
      *     range, and stretch the drive time by the measured curve to cover the
@@ -527,19 +526,17 @@ namespace roversa {
     // like pushing a cart backwards, and at 150 us robot B wobbled (rate spread
     // about 40 dps) with the forward set. The firmware also pulls about half as
     // hard backwards (heading 1.5). Index 0 is forwards, 1 backwards.
-    // setGyroGains() changes them for testing.
-    let gyroKpRate = [0.4, 0.4]
-    let gyroKpHeading = [3.0, 1.5]
-    let gyroKiHeading = [1.0, 0.5]
+    const gyroKpRate = [0.4, 0.4]
+    const gyroKpHeading = [3.0, 1.5]
+    const gyroKiHeading = [1.0, 0.5]
     const RATE_SMOOTHING = 0.5        // share of each new rate reading in the smoothed rate
     // Gyro readings per 20 ms loop. The gyro measures at 416 Hz, so a jolt shorter
     // than the loop (a rough start) can fall between two readings once every 20 ms
     // and never reach the heading; 5 readings, 4 ms apart, catch it.
-    // setGyroSampling() changes it for testing (1 is how it was).
-    let gyroSubsamples = 5
+    const gyroSubsamples = 5
     // The wheels speed up over this many ms at the start of a gyro drive, from
-    // SERVO_FLOOR_US, instead of jumping to full speed. setGyroRamp() changes it.
-    let gyroRampMs = 300
+    // SERVO_FLOOR_US, instead of jumping to full speed.
+    const gyroRampMs = 300
     // A drive whose yaw rate spread over the second half is above this, dps,
     // was disturbed. Normal drives on robots B and Estrella: 1.5-6. Estrella
     // caught on an obstacle: 10.6.
@@ -567,7 +564,7 @@ namespace roversa {
     let yawSignDetected = false
 
     // Off only for testing: the gyro drive then measures without correcting,
-    // to compare against the same drive with correction (test.ts group F).
+    // to compare against the same drive with correction (diagnostics/gyro-tests.ts group F).
     let gyroCorrectionOn = true
 
     // Numbers from the last gyro drive, for gyroReport() and gyroLastDrive().
@@ -1199,7 +1196,7 @@ namespace roversa {
     }
 
     /**
-     * One number from the last gyro turn, for testing (test.ts group F). Not a block.
+     * One number from the last gyro turn, for testing (diagnostics/gyro-tests.ts group F). Not a block.
      *   0 degrees asked for       1 degrees turned, by the gyro (after the coast)
      *   2 coast lead used, degrees (motors cut this much early)
      *   3 coast measured on the main spin, degrees
@@ -1296,22 +1293,7 @@ namespace roversa {
     }
 
     /**
-     * Numbers from the last gyro drive, for testing: loops run, mean loop period
-     * in microseconds, heading at the end in degrees (left positive), largest wheel
-     * difference applied in microseconds, gyro offset, and yaw sign.
-     * Not a block.
-     */
-    export function gyroReport(): string {
-        return "gyro loops=" + lastLoops
-            + " period_us=" + lastPeriodUs
-            + " heading_deg=" + Math.round(lastHeading * 10) / 10
-            + " max_diff_us=" + Math.round(lastMaxDifference)
-            + " bias_lsb=" + Math.round(gyroBias * 10) / 10
-            + " yaw_sign=" + yawSign + (yawSignDetected ? "" : "(default)")
-    }
-
-    /**
-     * One number from the last gyro drive, for testing (test.ts group F). Not a block.
+     * One number from the last gyro drive, for testing (diagnostics/gyro-tests.ts group F). Not a block.
      *   0 loops run             1 mean loop period, us
      *   2 heading at the end    3 largest heading      4 mean heading, second half
      *     (degrees, left positive)
@@ -1344,7 +1326,7 @@ namespace roversa {
 
     /**
      * The gyro's yaw rate now, in degrees per second, left (counter-clockwise)
-     * positive; 0 without a gyro. For testing (test.ts group F, servo curve). Not a block.
+     * positive; 0 without a gyro. For testing (diagnostics/gyro-tests.ts group F, servo curve). Not a block.
      */
     export function gyroYawRate(): number {
         return gyroReady() ? yawRate() : 0
@@ -1358,29 +1340,4 @@ namespace roversa {
         gyroCorrectionOn = on
     }
 
-    /**
-     * For testing only: gyro readings per 20 ms loop (1 to 5). Not a block.
-     */
-    export function setGyroSampling(readingsPerLoop: number): void {
-        gyroSubsamples = readingsPerLoop
-    }
-
-    /**
-     * For testing only: how many ms the wheels take to reach full speed at the
-     * start of a gyro drive (0: at once, as before). Not a block.
-     */
-    export function setGyroRamp(ms: number): void {
-        gyroRampMs = ms
-    }
-
-    /**
-     * For testing only: set the gyro drive's gains (see gyroKpRate above), in
-     * firmware units, for forwards (backwards false) or backwards. Not a block.
-     */
-    export function setGyroGains(backwards: boolean, rate: number, heading: number, integral: number): void {
-        const side = backwards ? 1 : 0
-        gyroKpRate[side] = rate
-        gyroKpHeading[side] = heading
-        gyroKiHeading[side] = integral
-    }
 }
